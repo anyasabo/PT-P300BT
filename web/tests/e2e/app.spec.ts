@@ -28,17 +28,22 @@ const PRINTER_SERVICE = '00001101-0000-1000-8000-00805f9b34fb';
 
 type StubFont = Pick<FontData, 'family' | 'style' | 'postscriptName'>;
 
-// Each font has the file of the fixture font, for the list of features.
+// Each font has the file of the fixture font, also as a local() font. Thus the tests
+// do not depend on the fonts of the machine. The stub stays after a reload.
 async function stubLocalFonts(page: Page, fonts: StubFont[]): Promise<void> {
-  const file = [...readFileSync(FONT_PATH)];
-  await page.evaluate(
-    ({ fonts, file }) => {
-      const blob = async () => new Blob([Uint8Array.from(file)]);
-      const list = fonts.map((font) => ({ ...font, blob }));
-      Object.assign(window, { queryLocalFonts: async () => list });
-    },
-    { fonts, file },
-  );
+  const stub = ({ fonts, file }: { fonts: StubFont[]; file: number[] }) => {
+    const bytes = Uint8Array.from(file);
+    const list = fonts.map((font) => ({ ...font, blob: async () => new Blob([bytes]) }));
+    class FileFontFace extends FontFace {
+      constructor(family: string, source: string | BufferSource) {
+        super(family, typeof source === 'string' ? bytes : source);
+      }
+    }
+    Object.assign(window, { queryLocalFonts: async () => list, FontFace: FileFontFace });
+  };
+  const arg = { fonts, file: [...readFileSync(FONT_PATH)] };
+  await page.addInitScript(stub, arg);
+  await page.evaluate(stub, arg);
 }
 
 // A Bluetooth port whose first open fails like Chrome's does on macOS.
@@ -85,15 +90,15 @@ test.describe('font list', () => {
   test('installed fonts replace the list and fill the Style list', async ({ page }) => {
     await expect(page.locator('#font-list-btn')).toBeVisible();
     await stubLocalFonts(page, [
-      { family: 'Zed 3D', style: 'Regular', postscriptName: 'Arial-BoldMT' },
-      { family: 'Arial', style: 'Regular', postscriptName: 'ArialMT' },
-      { family: 'Arial', style: 'Bold', postscriptName: 'Arial-BoldMT' },
+      { family: 'Zed 3D', style: 'Regular', postscriptName: 'Test-Bold' },
+      { family: 'Arial', style: 'Regular', postscriptName: 'Test-Regular' },
+      { family: 'Arial', style: 'Bold', postscriptName: 'Test-Bold' },
     ]);
     await page.click('#font-list-btn');
     await expect(page.locator('#fontname option')).toHaveCount(2);
     expect(await optionValues(page, '#fontname')).toEqual(['Arial', 'Zed 3D']);
     await expect(page.locator('#fontname')).toHaveValue('Arial');
-    await expect(page.locator('#fontstyle')).toHaveValue('ArialMT');
+    await expect(page.locator('#fontstyle')).toHaveValue('Test-Regular');
     await expect.poll(() => optionValues(page, '#ligatures')).toContain('ss02');
     await page.selectOption('#fontname', 'Zed 3D');
     await expect(page.locator('#fontstyle')).toBeHidden();
@@ -102,8 +107,8 @@ test.describe('font list', () => {
   test('the first click on the font list loads the installed fonts', async ({ page }) => {
     await expect(page.locator('#font-status')).toContainText('Click the font list');
     await stubLocalFonts(page, [
-      { family: 'Zed 3D', style: 'Regular', postscriptName: 'Arial-BoldMT' },
-      { family: 'Arial', style: 'Regular', postscriptName: 'ArialMT' },
+      { family: 'Zed 3D', style: 'Regular', postscriptName: 'Test-Bold' },
+      { family: 'Arial', style: 'Regular', postscriptName: 'Test-Regular' },
     ]);
     await page.dispatchEvent('#fontname', 'mousedown');
     await expect(page.locator('#fontname option')).toHaveCount(2);
@@ -126,7 +131,9 @@ test.describe('font list', () => {
   });
 
   test('a reload keeps the font feature', async ({ page }) => {
-    await stubLocalFonts(page, [{ family: 'Arial', style: 'Regular', postscriptName: 'ArialMT' }]);
+    await stubLocalFonts(page, [
+      { family: 'Arial', style: 'Regular', postscriptName: 'Test-Regular' },
+    ]);
     await page.click('#font-list-btn');
     await expect.poll(() => optionValues(page, '#ligatures')).toContain('ss02');
     await page.selectOption('#ligatures', 'ss02');
