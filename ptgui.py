@@ -1113,7 +1113,7 @@ class LabelGUI(tk.Tk):
                 d.text((8, (56 - size) // 2), SAMPLE, font=fnt, fill=(20, 20, 20))
                 ph = ImageTk.PhotoImage(tmp)
                 preview.configure(image=ph, text="")
-                preview._img = ph  # ty: ignore[unresolved-attribute]  # keep a reference
+                preview._img = ph  # ty: ignore[missing-attribute]  # keep a reference
             except Exception:
                 # Fallback: plain Tk font family name (best effort).
                 preview.configure(text=SAMPLE, image="")

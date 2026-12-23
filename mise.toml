@@ -1,8 +1,9 @@
 [tools]
-node = "26.13.0"
-npm = "12.2.1"
-python = "3.15.2"
-uv = "0.13.6"
+"aqua:suzuki-shunsuke/pinact" = "5.0.2"
+node = "26.15.1"
+npm = "12.2.3"
+python = "3.15.3"
+uv = "0.14.0"
 
 [env]
 _.path = ["node_modules/.bin", ".venv/bin"]
@@ -54,6 +55,16 @@ run = "playwright test"
 [tasks.test]
 description = "Run all tests"
 depends = ["test:py", "test:unit", "test:e2e"]
+
+[tasks.update]
+description = "Update every tool, package and action to the latest stable version"
+run = [
+  "mise upgrade --bump node npm python uv aqua:suzuki-shunsuke/pinact",
+  "npx --yes npm-check-updates@latest --upgrade --target latest",
+  "npm install",
+  "uv lock --upgrade",
+  "pinact run --update",
+]
 
 [tasks.build]
 description = "Build the web GUI into web/dist"

@@ -40,6 +40,7 @@ python3 printlabel.py "bt:PT-P300" "/System/Library/Fonts/Supplemental/Arial.ttf
 ```
 
 Notes:
+
 - The phone/other host must not hold the printer — it allows one host at a time.
 - The terminal app may need Bluetooth permission (System Settings → Privacy &
   Security → Bluetooth).
