@@ -34,7 +34,7 @@ run = "ty check"
 
 [tasks."typecheck:web"]
 description = "Check the web types"
-run = "tsc --noEmit"
+run = ["tsc --noEmit --runExternalCode", "svelte-check --fail-on-warnings"]
 
 [tasks.typecheck]
 description = "Run all type checkers"

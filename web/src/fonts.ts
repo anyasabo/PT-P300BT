@@ -1,0 +1,88 @@
+/*
+ * fonts.ts — the font lists of the browser and of the user.
+ */
+
+// Used until the browser gives the list of installed fonts.
+export const COMMON_FONTS = [
+  'Arial',
+  'Arial Black',
+  'Calibri',
+  'Cambria',
+  'Candara',
+  'Comic Sans MS',
+  'Consolas',
+  'Courier New',
+  'DejaVu Sans',
+  'DejaVu Sans Mono',
+  'Georgia',
+  'Helvetica',
+  'Impact',
+  'Liberation Sans',
+  'Lucida Console',
+  'Menlo',
+  'Monaco',
+  'Noto Sans',
+  'Roboto',
+  'Segoe UI',
+  'Tahoma',
+  'Times New Roman',
+  'Trebuchet MS',
+  'Ubuntu',
+  'Verdana',
+];
+
+export interface FontStyle {
+  style: string;
+  postscriptName: string;
+}
+
+/** The styles of each installed family, in alphabetical order of the family. */
+export type InstalledFonts = Map<string, FontStyle[]>;
+
+export const canListFonts = (): boolean => 'queryLocalFonts' in window;
+
+export async function mayListFonts(): Promise<boolean> {
+  const permission = await navigator.permissions.query({ name: 'local-fonts' }).catch(() => null);
+  return permission?.state === 'granted';
+}
+
+/** The browser asks for the permission only after a click. */
+export async function listInstalledFonts(): Promise<InstalledFonts> {
+  const fonts = await window.queryLocalFonts();
+  if (!fonts.length) throw new Error('The browser gave no fonts. Allow fonts for this site.');
+  const families: InstalledFonts = new Map();
+  for (const { family, style, postscriptName } of fonts) {
+    const styles = families.get(family) ?? [];
+    styles.push({ style, postscriptName });
+    families.set(family, styles);
+  }
+  return new Map([...families].sort(([a], [b]) => a.localeCompare(b)));
+}
+
+export function regularStyle(styles: FontStyle[]): string {
+  return (styles.find((s) => s.style === 'Regular') ?? styles[0])?.postscriptName ?? '';
+}
+
+// A style is drawn through its PostScript name: a FontFace with that family
+// name gives the canvas the exact face, and Chrome resolves the same name in
+// the SVG ligature path, which cannot see the page's FontFaces.
+const activeStyles = new Set<string>();
+export async function activateStyle(postscriptName: string): Promise<void> {
+  if (activeStyles.has(postscriptName)) return;
+  const face = new FontFace(postscriptName, `local('${postscriptName}')`);
+  await face.load();
+  document.fonts.add(face);
+  activeStyles.add(postscriptName);
+}
+
+/** Adds the font to the page and gives its family name: the name of the file. */
+export async function loadFontFile(file: File): Promise<string> {
+  const family = file.name.replace(/\.[^.]+$/, '');
+  const face = new FontFace(family, await file.arrayBuffer());
+  await face.load();
+  for (const old of [...document.fonts]) {
+    if (old.family.replace(/^["']|["']$/g, '') === family) document.fonts.delete(old);
+  }
+  document.fonts.add(face);
+  return family;
+}

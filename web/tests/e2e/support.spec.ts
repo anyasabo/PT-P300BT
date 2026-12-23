@@ -9,9 +9,8 @@ test.skip(({ browserName }) => browserName !== 'webkit', 'needs a browser withou
 
 test('an unsupported browser gets the banner and a working preview', async ({ page }) => {
   await openApp(page);
-  await expect(page.locator('#support-badge')).toHaveText(/unavailable/i);
-  await expect(page.locator('#support-banner')).toBeVisible();
-  await expect(page.locator('#support-banner-text')).toContainText('Chrome or Edge');
+  await expect(page.locator('#support-banner')).toContainText('Chrome or Edge');
+  await expect(page.locator('#print-btn')).toBeDisabled();
 
   await page.fill('#text', 'NoSerial');
   await expect.poll(async () => (await preview(page)).ink).toBeGreaterThan(0);

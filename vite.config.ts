@@ -1,3 +1,4 @@
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
 
 // Chrome keeps the font and serial permissions per origin, so 8000 is the usual port.
@@ -8,6 +9,7 @@ export default defineConfig({
   root: 'web',
   // GitHub Pages serves the site from a project sub-path.
   base: './',
+  plugins: [svelte()],
   server: { port, strictPort: true },
   preview: { port, strictPort: true },
   build: { outDir: 'dist', emptyOutDir: true },

@@ -18,6 +18,12 @@
       "quoteStyle": "single"
     }
   },
+  "html": {
+    "experimentalFullSupportEnabled": true,
+    "formatter": {
+      "indentScriptAndStyle": true
+    }
+  },
   "linter": {
     "rules": {
       "preset": "recommended",
@@ -26,6 +32,12 @@
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["**/*.svelte"],
+      "linter": { "rules": { "a11y": { "noNoninteractiveTabindex": "off" } } }
+    }
+  ],
   "assist": {
     "actions": {
       "source": {

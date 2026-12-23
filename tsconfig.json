@@ -4,7 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
-    "types": ["node", "w3c-web-serial", "vite/client"],
+    "types": ["node", "w3c-web-serial", "vite/client", "svelte"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
@@ -13,5 +13,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["web/src", "web/tests", "vite.config.ts", "playwright.config.ts"]
+  "include": ["web/src", "web/tests", "vite.config.ts", "playwright.config.ts"],
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }]
 }

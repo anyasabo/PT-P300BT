@@ -1,16 +1,19 @@
 /*
- * End-to-end browser test of the PT-P300BT web app: preview rendering, all
- * controls, zoom, converted-raster view, ligatures, emoji, multiline, uniform
- * font, fixed width, save PNG, print guard. The unsupported-browser banner is
- * in support.spec.ts.
+ * Browser tests of the page: the preview, the fonts, the settings and the
+ * connection. The print path is in print.spec.ts, and the page without Web Serial
+ * is in support.spec.ts.
  *
  * Tests that look at the rendered text load the fixture font first.
  */
 
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { baseArgs } from '../helpers';
+import { FIELDS } from '../../src/settings';
+import { STRIP_PATH } from '../helpers';
 import {
+  connect,
   expect,
+  installMockPrinter,
   LOADED_FAMILY,
   loadFixtureFont,
   openApp,
@@ -55,56 +58,15 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe('page load', () => {
-  test('shows the app and the support state', async ({ page }) => {
+  test('shows the app', async ({ page }) => {
     expect(await page.title()).not.toBe('');
-    await expect(page.locator('#support-badge')).toBeVisible();
-    await expect(page.locator('#support-badge')).toHaveText('Web Serial available');
     await expect(page.locator('#support-banner')).toBeHidden();
-    await expect(page.locator('#preview-canvas')).toBeAttached();
-  });
-
-  test('all advanced controls are present', async ({ page }) => {
-    const ids = [
-      'font_scale',
-      'line_spacing',
-      'h_padding',
-      'v_shift',
-      'text_size',
-      'fixed_width',
-      'tape_width',
-      'fixed_font_size',
-      'luma_lo',
-      'luma_hi',
-      'fill',
-      'stroke_fill',
-      'stroke_width',
-      'end_margin',
-      'unicode',
-      'lines',
-      'resize',
-      'x_merge',
-      'y_merge',
-      'merge_gap',
-      'white_level',
-      'threshold',
-      'no_print',
-      'auto_cut',
-      'no_feed',
-      'nocomp',
-      'tab_width',
-    ];
-    for (const id of ids) await expect(page.locator(`#${id}`)).toBeAttached();
-  });
-
-  test('merge controls are present', async ({ page }) => {
-    await expect(page.locator('#merge-add')).toBeVisible();
-    await expect(page.locator('#merge-del')).toBeVisible();
-    await expect(page.locator('#merge-list')).toBeAttached();
+    await expect(page.locator('#canvas-wrap')).toContainText('The label shows here');
   });
 });
 
 test.describe('font list', () => {
-  test('starts with the curated list', async ({ page }) => {
+  test('starts with the common fonts', async ({ page }) => {
     const fonts = await optionValues(page, '#fontname');
     expect(fonts.length).toBeGreaterThanOrEqual(20);
     expect(fonts).toContain('Arial');
@@ -124,7 +86,7 @@ test.describe('font list', () => {
     await expect(page.locator('#fontname')).toHaveValue('Arial');
     await expect(page.locator('#fontstyle')).toHaveValue('ArialMT');
     await page.selectOption('#fontname', 'Zed 3D');
-    await expect(page.locator('#fontstyle-field')).toBeHidden();
+    await expect(page.locator('#fontstyle')).toBeHidden();
   });
 
   test('the first click on the font list loads the installed fonts', async ({ page }) => {
@@ -165,16 +127,19 @@ test.describe('connect', () => {
     await page.click('#connect-btn');
     const log = page.locator('#log');
     await expect(log).toContainText('Connecting over');
-    await expect(page.locator('#connect-btn')).toBeDisabled();
+    await expect(page.locator('#connect-btn')).toBeFocused();
+    await expect(page.locator('#port-status')).toContainText('Connecting');
     await expect(log).toContainText('direct Bluetooth');
     await expect(log).toContainText('Connection failed');
     await expect(log).toContainText('NetworkError, after ');
+    // The user sees the error next to the buttons, and not only in the log.
+    await expect(page.getByRole('alert')).toContainText('Check that the printer is on');
     // The page cannot see the cause, so the message gives both: the printer is
     // off, or the browser holds an old connection.
     await expect(log).toContainText('Check that the printer is on');
     await expect(log).toContainText('quit the browser fully');
     await expect(log).toContainText('port.connected is true');
-    await expect(page.locator('#connect-btn')).toBeEnabled();
+    await expect(page.locator('#port-status')).toHaveText('Not connected');
   });
 
   test('the advice to quit the browser is only for a NetworkError', async ({ page }) => {
@@ -208,16 +173,12 @@ test.describe('connect', () => {
     await expect(page.locator('#port-status')).toHaveText('Connected');
 
     await page.fill('#text', 'W'.repeat(100));
-    await page.click('#refresh-btn');
-    await expect(page.locator('#status')).toContainText('too long');
+    await expect(page.locator('#label-problem')).toContainText('too long');
 
-    page.on('dialog', (d) => d.accept());
+    await page.click('#print-btn');
+    await expect(page.getByRole('alert')).toContainText('The label is too long');
+    await expect(page.locator('#print-dialog')).toBeHidden();
     const log = page.locator('#log');
-    // doPrint does nothing while a preview runs, and the live preview can still be queued.
-    await expect(async () => {
-      await page.click('#print-btn');
-      await expect(log).toContainText('ERROR: Label is too long', { timeout: 500 });
-    }).toPass();
     await expect(log).not.toContainText('Querying printer status');
   });
 });
@@ -231,7 +192,7 @@ test.describe('ligatures', () => {
     const options = await optionValues(page, '#ligatures');
     expect(options[0]).toBe('');
     expect(options).not.toContain('liga');
-    await expect(page.locator('#ligature-status')).toContainText('feature');
+    await expect(page.locator('#ligature-status')).toContainText('OpenType feature');
   });
 
   // Known bug: probeLigatureFeatures only sees a feature that changes the text
@@ -245,7 +206,9 @@ test.describe('ligatures', () => {
     const off = await setText(page, '000');
     // The list cannot offer `zero` (see above), so add it like the probe would.
     await page.evaluate(() => {
-      document.querySelector<HTMLSelectElement>('#ligatures')?.add(new Option('zero', 'zero'));
+      const list = document.querySelector<HTMLSelectElement>('#ligatures');
+      if (list) list.disabled = false;
+      list?.add(new Option('zero', 'zero'));
     });
     const on = await previewChange(page, () => page.selectOption('#ligatures', 'zero'));
     expect(on.ink).not.toBe(off.ink);
@@ -259,24 +222,26 @@ test.describe('ligatures', () => {
   // two renders match when the right font is used. Observed: 86% (macOS) and
   // 98% (Linux) of the ink differs here, and 0% with the font installed.
   test.fail('a feature render keeps the loaded font', async ({ page }) => {
-    const { differing, ink } = await page.evaluate(
-      async (args) => {
-        const L = window.PTLabel;
-        const dots = async (ligatures: string | null) => {
-          const image = await L.buildLabel({ ...args, ligatures });
-          const d = L.ctx2d(image).getImageData(0, 0, image.width, image.height).data;
-          return d.filter((_, i) => i % 4 === 0).map((v) => (v < 128 ? 1 : 0));
-        };
-        const plain = await dots(null);
-        const feature = await dots('ss01');
-        return {
-          differing: plain.filter((v, i) => v !== feature[i]).length,
-          ink: plain.filter((v) => v === 1).length,
-        };
-      },
-      baseArgs({ fontname: LOADED_FAMILY, text_to_print: ['HIW'] }),
-    );
-    expect(differing / ink).toBeLessThan(0.2);
+    const dots = () =>
+      page.evaluate(() => {
+        const c = document.querySelector<HTMLCanvasElement>('#preview-canvas');
+        const d = c?.getContext('2d')?.getImageData(0, 0, c.width, c.height).data ?? [];
+        return Array.from(d)
+          .filter((_, i) => i % 4 === 0)
+          .map((v) => (v < 128 ? 1 : 0));
+      });
+    await setText(page, 'HIW');
+    const plain = await dots();
+    await page.evaluate(() => {
+      const list = document.querySelector<HTMLSelectElement>('#ligatures');
+      if (list) list.disabled = false;
+      list?.add(new Option('ss01', 'ss01'));
+    });
+    await page.selectOption('#ligatures', 'ss01');
+    await page.waitForTimeout(400); // longer than the 150 ms preview delay
+    const feature = await dots();
+    const ink = plain.filter((v) => v === 1).length;
+    expect(plain.filter((v, i) => v !== feature[i]).length / ink).toBeLessThan(0.2);
   });
 });
 
@@ -288,13 +253,13 @@ test.describe('preview', () => {
   test('renders text and reports the raster', async ({ page }) => {
     const p = await setText(page, 'Hello');
     expect(p.ink).toBeGreaterThan(0);
-    await expect(page.locator('#status')).toContainText('raster');
+    await expect(page.locator('#label-info')).toContainText('cm of tape');
   });
 
   test('renders multiline text', async ({ page }) => {
     const p = await setText(page, 'Line1\nLine2');
     expect(p.ink).toBeGreaterThan(0);
-    await expect(page.locator('#status')).toContainText('raster');
+    await expect(page.locator('#label-info')).toContainText('cm of tape');
   });
 
   test('renders emoji', async ({ page }) => {
@@ -313,7 +278,7 @@ test.describe('preview', () => {
   test('renders with a fixed width', async ({ page }) => {
     await setText(page, 'Hi');
     await previewChange(page, () => page.fill('#fixed_width', '30'));
-    await expect(page.locator('#status')).toContainText('raster');
+    await expect(page.locator('#label-info')).toContainText('cm of tape');
   });
 
   test('renders with a font scale', async ({ page }) => {
@@ -350,7 +315,7 @@ test.describe('preview', () => {
   test('shows the converted raster', async ({ page }) => {
     const normal = await setText(page, 'Raster');
     const conv = await previewChange(page, () => page.check('#preview_conv'));
-    expect(conv.w).toBe(128 * 2);
+    expect(conv.w).toBe(128);
     expect(conv.w).not.toBe(normal.w);
   });
 
@@ -399,144 +364,168 @@ test.describe('preview', () => {
     await page.waitForTimeout(400); // longer than the 150 ms preview delay
     expect(await preview(page)).toEqual(before);
 
-    // The same with the options the check box sets, and a label with an emoji
-    // proves that the option has an effect.
-    const pictures = await page.evaluate(
-      async (args) => {
-        const picture = async (text: string, emoji_print_area: boolean) => {
-          const over = { text_to_print: [text], emoji_print_area };
-          return (await window.PTLabel.buildLabel({ ...args, ...over })).toDataURL();
-        };
-        return {
-          plainOff: await picture('Hello', false),
-          plainOn: await picture('Hello', true),
-          emojiOff: await picture('A\u{1F60C}B', false),
-          emojiOn: await picture('A\u{1F60C}B', true),
-        };
-      },
-      baseArgs({ fontname: LOADED_FAMILY }),
-    );
-    expect(pictures.plainOn).toBe(pictures.plainOff);
-    expect(pictures.emojiOn).not.toBe(pictures.emojiOff);
+    // A label with an emoji proves that the option has an effect.
+    await page.uncheck('#emoji_print_area');
+    await setText(page, 'A\u{1F60C}B');
+    await previewChange(page, () => page.check('#emoji_print_area'));
   });
 });
 
-test('print without a connection is guarded', async ({ page }) => {
+test('print without a connection gives an error', async ({ page }) => {
   await page.click('#print-btn');
-  await expect(page.locator('#status')).toHaveText(/Connect the printer first/);
+  await expect(page.getByRole('alert')).toContainText('Connect the printer first');
 });
 
-test('a merge image widens the label', async ({ page }) => {
-  await loadFixtureFont(page);
-  const { before, after } = await page.evaluate(
-    async (args) => {
-      const L = window.PTLabel;
-      const without = await L.buildLabel(args);
-      // Create a 40x40 black square PNG data URL.
-      const c = document.createElement('canvas');
-      c.width = 40;
-      c.height = 40;
-      const cx = L.ctx2d(c);
-      cx.fillStyle = '#fff';
-      cx.fillRect(0, 0, 40, 40);
-      cx.fillStyle = '#000';
-      cx.fillRect(10, 10, 20, 20);
-      const merged = await L.buildLabel({ ...args, merge: [c.toDataURL('image/png')] });
-      return { before: without.width, after: merged.width };
-    },
-    baseArgs({ fontname: LOADED_FAMILY, text_to_print: ['Hi'] }),
-  );
-  expect(after).toBeGreaterThan(before);
+test('an image without text is a label with the size of the image', async ({ page }) => {
+  await page.setInputFiles('#image-file', STRIP_PATH);
+  await expect.poll(async () => (await preview(page)).w).toBe(48);
 });
 
-test('a merge image without text prints dot for dot', async ({ page }) => {
-  // 64 dots high, with a light grey guide dot in two corners: the guides keep
-  // the crop at the full image, so it is not scaled, and they do not print.
-  const strip = await page.evaluate(() => {
-    const c = document.createElement('canvas');
-    c.width = 300;
-    c.height = 64;
-    const cx = window.PTLabel.ctx2d(c);
-    cx.fillStyle = '#fff';
-    cx.fillRect(0, 0, 300, 64);
-    cx.fillStyle = 'rgb(220, 220, 220)';
-    cx.fillRect(0, 0, 1, 1);
-    cx.fillRect(299, 63, 1, 1);
-    cx.fillStyle = '#000';
-    cx.fillRect(20, 10, 7, 5);
-    return c.toDataURL('image/png');
+test('each setting of the table is in the form, with its default', async ({ page }) => {
+  for (const [key, field] of Object.entries(FIELDS)) {
+    const control = page.locator(`#${key}`);
+    if (field.type === 'check') await expect(control).toBeChecked({ checked: field.default });
+    else await expect(control).toHaveValue(String(field.default));
+  }
+});
+
+test('a value out of range shows the limits and stops the print', async ({ page }) => {
+  await installMockPrinter(page);
+  await connect(page);
+  await setText(page, 'Hello');
+  await page.fill('#line_spacing', '-1');
+  await expect(page.locator('#line_spacing')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#line_spacing-problem')).toHaveText('Use a value from 0.1 to 10.');
+  await page.click('#print-btn');
+  await expect(page.getByRole('alert')).toContainText('Line spacing');
+  await page.fill('#line_spacing', '');
+  await expect(page.locator('#label-problem')).toBeHidden();
+});
+
+test.describe('images', () => {
+  test('a keyboard can remove an image, and the focus stays near it', async ({ page }) => {
+    const buffer = readFileSync(STRIP_PATH);
+    const files = ['a.png', 'b.png'].map((name) => ({ name, mimeType: 'image/png', buffer }));
+    await page.setInputFiles('#image-file', files);
+    await expect(page.locator('#image-list li')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Remove a.png' }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Remove b.png' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#image-add')).toBeFocused();
   });
-  await previewChange(page, () =>
-    page.setInputFiles('#merge-file', {
-      name: 'strip.png',
-      mimeType: 'image/png',
-      buffer: Buffer.from(strip.split(',')[1] ?? '', 'base64'),
-    }),
-  );
-  await expect(page.locator('#status')).toContainText('128×300 raster');
 
-  const ink = await page.evaluate(
-    async (args) => {
-      const L = window.PTLabel;
-      const image = await L.buildLabel(args);
-      const d = L.ctx2d(image).getImageData(0, 0, image.width, image.height).data;
-      const dots: [number, number][] = [];
-      for (let i = 0; i < image.width * image.height; i++) {
-        if (255 - (d[i * 4] ?? 0) > args.threshold) {
-          dots.push([i % image.width, Math.floor(i / image.width)]);
-        }
-      }
-      return { count: dots.length, first: dots[0], last: dots.at(-1) };
-    },
-    baseArgs({ text_to_print: [], merge: [strip] }),
-  );
-  expect(ink).toEqual({ count: 35, first: [20, 22], last: [26, 26] });
+  test('the same image can come back after a removal', async ({ page }) => {
+    await page.setInputFiles('#image-file', STRIP_PATH);
+    await page.getByRole('button', { name: 'Remove strip.png' }).click();
+    await expect(page.locator('#image-list')).toBeHidden();
+    await page.setInputFiles('#image-file', STRIP_PATH);
+    await expect(page.locator('#image-list li')).toHaveCount(1);
+  });
+
+  test('a file that is not an image gives its name and does not stay', async ({ page }) => {
+    const buffer = Buffer.from('not an image');
+    await page.setInputFiles('#image-file', { name: 'notes.png', mimeType: 'image/png', buffer });
+    await expect(page.getByRole('alert')).toContainText('cannot read this image: notes.png');
+    await expect(page.locator('#image-list')).toBeHidden();
+  });
+
+  test('images that are too long together give advice about separate labels', async ({ page }) => {
+    const buffer = readFileSync(STRIP_PATH);
+    const files = ['a.png', 'b.png'].map((name) => ({ name, mimeType: 'image/png', buffer }));
+    await page.setInputFiles('#image-file', files);
+    await page.fill('#merge_gap', '1000');
+    await page.fill('#resize', '10');
+    await page.fill('#text', 'W'.repeat(60));
+    await expect(page.locator('#label-problem')).toContainText('Print each image as its own label');
+  });
 });
 
-test('the print flow writes the job to a mocked serial port', async ({ page }) => {
-  await loadFixtureFont(page);
-  const result = await page.evaluate(
-    async (args) => {
-      const L = window.PTLabel;
-      const P = window.PTPrinter;
-      const image = await L.buildLabel(args);
-      const padded = L.rasterizeLabel(image, args);
-      const d = L.ctx2d(padded).getImageData(0, 0, padded.width, padded.height).data;
-      const bytes = new Uint8Array(padded.width * padded.height);
-      for (let i = 0; i < bytes.length; i++) bytes[i] = (d[i * 4] ?? 0) < 128 ? 1 : 0;
-      function mkStatus(type: number) {
-        const s = new Uint8Array(32);
-        s.set([0x80, 0x20, 0x42, 0x30], 0);
-        s[18] = type;
-        s[19] = 0x00;
-        return s;
-      }
-      let reads = 0;
-      const written: Uint8Array[] = [];
-      const fake = {
-        async write(b: Uint8Array) {
-          written.push(b.slice());
-        },
-        async read() {
-          reads++;
-          return reads === 1 ? mkStatus(0x00) : mkStatus(0x01);
-        },
-        async resetInputBuffer() {},
-      };
-      const logs: string[] = [];
-      await P.doPrintJob(
-        fake,
-        args,
-        bytes,
-        (l) => logs.push(l),
-        () => {},
+test.describe('messages', () => {
+  test('no message stays after the next action', async ({ page }) => {
+    await installMockPrinter(page);
+    await page.click('#print-btn');
+    await expect(page.getByRole('alert')).toContainText('Connect the printer first');
+    await connect(page);
+    await expect(page.getByRole('alert')).toBeEmpty();
+  });
+
+  test('a printer that turns itself off is not shown as connected', async ({ page }) => {
+    await installMockPrinter(page);
+    await connect(page);
+    await page.evaluate(() => window.mockPrinter.turnOff());
+    await expect(page.locator('#port-status')).toHaveText('Not connected');
+    await expect(page.getByRole('alert')).toContainText('turns itself off when idle');
+    await connect(page);
+    await expect(page.getByRole('alert')).toBeEmpty();
+  });
+
+  test('without live preview, an old preview says so', async ({ page }) => {
+    await setText(page, 'Hello');
+    await page.uncheck('#auto_preview');
+    await page.fill('#text', 'Other');
+    await expect(page.locator('#label-info')).toContainText('This preview is old');
+    await page.click('#refresh-btn');
+    await expect(page.locator('#label-info')).toContainText('cm of tape');
+  });
+});
+
+test.describe('after a reload', () => {
+  test('the text and the settings are the same', async ({ page }) => {
+    await page.fill('#text', 'Keep me');
+    await page.fill('#h_padding', '20');
+    await page.selectOption('#fontname', 'Georgia');
+    await page.check('#no_print');
+    await openApp(page);
+    await expect(page.locator('#text')).toHaveValue('Keep me');
+    await expect(page.locator('#h_padding')).toHaveValue('20');
+    await expect(page.locator('#fontname')).toHaveValue('Georgia');
+    await expect(page.locator('#no_print')).not.toBeChecked(); // only for one time
+    await page.click('#reset-settings');
+    await expect(page.locator('#h_padding')).toHaveValue('5');
+    await expect(page.locator('#text')).toHaveValue('Keep me');
+  });
+
+  test('data that is not correct gives the defaults', async ({ page }) => {
+    await page.evaluate(() => {
+      const settings = { line_spacing: -1, h_padding: 'x', tab_width: 4 };
+      localStorage.setItem('pt-p300bt.label', JSON.stringify({ version: 1, settings }));
+    });
+    // The page saves on each change, so stop it from saving over the bad data.
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => {};
+    });
+    await openApp(page);
+    await expect(page.locator('#line_spacing')).toHaveValue('1.2');
+    await expect(page.locator('#h_padding')).toHaveValue('5');
+    await expect(page.locator('#tab_width')).toHaveValue('4');
+  });
+});
+
+test('the help opens, has the link to the repository, and closes with Escape', async ({ page }) => {
+  await page.click('#help-btn');
+  const help = page.getByRole('dialog', { name: 'Help' });
+  await expect(help).toBeVisible();
+  await expect(help.getByRole('link', { name: 'GitHub repository' })).toHaveAttribute(
+    'href',
+    'https://github.com/anyasabo/PT-P300BT',
+  );
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
+  await expect(page.locator('#help-btn')).toBeFocused();
+});
+
+for (const width of [320, 390]) {
+  test(`at ${width} px, nothing is cut off`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await setText(page, 'A label that is much wider than the screen');
+    const cut = await page.evaluate(() => {
+      const outside = [...document.querySelectorAll('button, input, select, a, textarea')].filter(
+        (el) => el.getBoundingClientRect().right > document.documentElement.clientWidth,
       );
-      return { writes: written.length, lastByte: written.at(-1)?.at(-1), logs };
-    },
-    baseArgs({ fontname: LOADED_FAMILY, text_to_print: ['Print'] }),
-  );
-  expect(result.writes).toBeGreaterThan(0);
-  expect(result.lastByte).toBe(0x1a);
-  expect(result.logs.some((l) => /Querying printer status/.test(l))).toBe(true);
-  expect(result.logs.some((l) => /Configuring printer/.test(l))).toBe(true);
-});
+      return outside.map((el) => el.id || el.textContent);
+    });
+    expect(cut).toEqual([]);
+    const { scrollWidth, clientWidth } = await page.evaluate(() => document.documentElement);
+    expect(scrollWidth).toBe(clientWidth);
+  });
+}

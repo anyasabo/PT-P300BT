@@ -13,12 +13,10 @@ export const FONT_FAMILY = 'Fira Code';
 // The args that printlabel.py gets from its defaults (mirrors ref_raster.py CASES).
 export function baseArgs(over: Partial<LabelArgs> = {}): LabelArgs {
   return {
-    comport: 'web-serial',
     fontname: FONT_FAMILY,
     text_to_print: ['Hello'],
     unicode: false,
     lines: false,
-    image: null,
     merge: [],
     resize: 1.0,
     x_merge: 0,

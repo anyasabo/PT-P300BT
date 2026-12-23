@@ -16,14 +16,12 @@
 
 // The label options: the GUI's args namespace, mirrors ptgui._make_args.
 export interface LabelArgs {
-  comport: string;
   fixed_width: number | null;
   fixed_font_size: number | null;
   fontname: string;
   text_to_print: string[];
   unicode: boolean;
   lines: boolean;
-  image: string | null;
   merge: string[];
   resize: number;
   x_merge: number;

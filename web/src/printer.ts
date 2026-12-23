@@ -479,12 +479,17 @@ export interface PrintTransport {
   resetInputBuffer(): Promise<void>;
 }
 
+export const LOST_MESSAGE = 'The printer disconnected. It turns itself off when idle.';
+
 export class SerialTransport implements PrintTransport {
   port: SerialPort;
   reader: ReadableStreamDefaultReader<Uint8Array> | null;
   writer: WritableStreamDefaultWriter<Uint8Array> | null;
   _readBuffer: Uint8Array;
+  /** Called one time if the connection stops and `close` was not called. */
+  onLost: () => void = () => {};
   _pumping = false;
+  _lost = false;
 
   constructor(port: SerialPort) {
     this.port = port;
@@ -543,8 +548,15 @@ export class SerialTransport implements PrintTransport {
     } catch (_e) {
       /* optional */
     }
+    this.port.addEventListener?.('disconnect', this._handleLost);
     this._startReadPump();
   }
+
+  _handleLost = (): void => {
+    if (this._lost || !this._pumping) return;
+    this._lost = true;
+    this.onLost();
+  };
 
   // Continuous read pump: a single pending reader.read() at any time,
   // pushing every chunk into _readBuffer as soon as it arrives. The old
@@ -555,28 +567,33 @@ export class SerialTransport implements PrintTransport {
     if (this._pumping) return;
     this._pumping = true;
     const pump = async () => {
-      try {
-        if (!this.reader) {
-          if (!this.port.readable) return;
-          this.reader = this.port.readable.getReader();
-        }
-        while (this._pumping) {
-          const { value, done } = await this.reader.read();
-          if (done) break;
-          if (value?.length) {
+      let stream: ReadableStream<Uint8Array> | null = null;
+      // After an error that is not fatal, such as a framing error, the port has a
+      // new stream. After a fatal error it has none, or it still has the old one.
+      while (this._pumping && this.port.readable && this.port.readable !== stream) {
+        stream = this.port.readable;
+        const reader = stream.getReader();
+        this.reader = reader;
+        try {
+          while (this._pumping) {
+            const { value, done } = await reader.read();
+            if (done) break;
             this._readBuffer = concatBytes([this._readBuffer, value]);
           }
+        } catch (_e) {
+          /* the loop looks for a new stream */
         }
-      } catch (_e) {
-        /* port closed or reader released */
-      } finally {
-        this._pumping = false;
+        reader.releaseLock();
       }
+      // `close` clears _pumping first, so this reports only a lost connection.
+      this._handleLost();
+      this._pumping = false;
     };
     pump();
   }
 
   async write(bytes: Uint8Array): Promise<void> {
+    if (this._lost) throw new Error(LOST_MESSAGE);
     if (!this.writer) throw new Error('Port not open');
     await this.writer.write(bytes);
   }
@@ -585,6 +602,7 @@ export class SerialTransport implements PrintTransport {
     // Read exactly n bytes (or fewer on timeout) from the pump buffer.
     const deadline = Date.now() + timeoutMs;
     while (this._readBuffer.length < n && Date.now() < deadline) {
+      if (this._lost) throw new Error(LOST_MESSAGE);
       await new Promise((res) => setTimeout(res, 5));
     }
     const take = Math.min(n, this._readBuffer.length);
@@ -599,10 +617,10 @@ export class SerialTransport implements PrintTransport {
 
   async close(): Promise<void> {
     this._pumping = false;
+    this.port.removeEventListener?.('disconnect', this._handleLost);
     try {
       if (this.reader) {
         await this.reader.cancel();
-        this.reader.releaseLock();
         this.reader = null;
       }
     } catch (_e) {}
@@ -646,6 +664,26 @@ export async function waitForPrintCompletion(
   throw new Error(`Printer did not confirm print completion within ${timeout} seconds.`);
 }
 
+// After a label the printer feeds the tape. A job that starts before the end of
+// that gets "not ready", so wait between two labels.
+export async function waitUntilReady(transport: PrintTransport, timeoutMs = 15000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await transport.resetInputBuffer();
+    await transport.write(serializeControl('get_status'));
+    const resp = await transport.read(32, 1000);
+    if (resp.length === 32) {
+      const status = unpackStatus(resp);
+      if (status.err) {
+        throw new Error(`Printer reported an error: ${describeFlag(status.err, ERR_FLAGS)}`);
+      }
+      if (status.phase_type === 0 && status.phase === 0) return;
+    }
+    await new Promise((done) => setTimeout(done, 300));
+  }
+  throw new Error('The printer is not ready for the next label.');
+}
+
 // The fields of the label args that the print job reads.
 export interface PrintJobArgs {
   no_feed: boolean;
@@ -660,7 +698,7 @@ export async function doPrintJob(
   args: PrintJobArgs,
   data: Uint8Array,
   onLog: (line: string) => void = () => {},
-  onProgress: (bar: string) => void = () => {},
+  onProgress: (sentLines: number, allLines: number) => void = () => {},
 ): Promise<void> {
   onLog('=> Querying printer status...');
 
@@ -702,13 +740,10 @@ export async function doPrintJob(
   for (const b of cfg) await transport.write(b);
 
   onLog(`=> Sending image data (${rasterLines} lines)...`);
-  const BARS = '123456789';
-  let bar = '';
+  let sent = 0;
   for (const line of encodeRasterTransfer(data, args.nocomp)) {
-    if (line[0] === 0x47) bar += BARS[Math.min(Math.floor((line.length - 3) / 2), 7) + 1];
-    else if (line[0] === 0x5a) bar += BARS[0];
-    onProgress(bar);
     await transport.write(line);
+    onProgress(++sent, rasterLines);
   }
   onLog('=> Image data was sent successfully. Printing will begin soon.');
 
