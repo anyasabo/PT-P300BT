@@ -1244,7 +1244,8 @@ export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
       const dst = newCanvas(loaded.width + gap + image.width, HEIGHT_OF_THE_IMAGE, '#fff');
       const dctx = ctx2d(dst);
       dctx.drawImage(loaded, args.x_merge, args.y_merge);
-      dctx.drawImage(image, loaded.width + gap, 0);
+      // Without text the label is 0 dots wide, and drawImage throws on an empty canvas.
+      if (image.width) dctx.drawImage(image, loaded.width + gap, 0);
       image = dst;
       ctx = ctx2d(image);
     }

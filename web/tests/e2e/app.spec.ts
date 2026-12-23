@@ -428,6 +428,50 @@ test('a merge image widens the label', async ({ page }) => {
   expect(after).toBeGreaterThan(before);
 });
 
+test('a merge image without text prints dot for dot', async ({ page }) => {
+  // 64 dots high, with a light grey guide dot in two corners: the guides keep
+  // the crop at the full image, so it is not scaled, and they do not print.
+  const strip = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 300;
+    c.height = 64;
+    const cx = window.PTLabel.ctx2d(c);
+    cx.fillStyle = '#fff';
+    cx.fillRect(0, 0, 300, 64);
+    cx.fillStyle = 'rgb(220, 220, 220)';
+    cx.fillRect(0, 0, 1, 1);
+    cx.fillRect(299, 63, 1, 1);
+    cx.fillStyle = '#000';
+    cx.fillRect(20, 10, 7, 5);
+    return c.toDataURL('image/png');
+  });
+  await previewChange(page, () =>
+    page.setInputFiles('#merge-file', {
+      name: 'strip.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(strip.split(',')[1] ?? '', 'base64'),
+    }),
+  );
+  await expect(page.locator('#status')).toContainText('128×300 raster');
+
+  const ink = await page.evaluate(
+    async (args) => {
+      const L = window.PTLabel;
+      const image = await L.buildLabel(args);
+      const d = L.ctx2d(image).getImageData(0, 0, image.width, image.height).data;
+      const dots: [number, number][] = [];
+      for (let i = 0; i < image.width * image.height; i++) {
+        if (255 - (d[i * 4] ?? 0) > args.threshold) {
+          dots.push([i % image.width, Math.floor(i / image.width)]);
+        }
+      }
+      return { count: dots.length, first: dots[0], last: dots.at(-1) };
+    },
+    baseArgs({ text_to_print: [], merge: [strip] }),
+  );
+  expect(ink).toEqual({ count: 35, first: [20, 22], last: [26, 26] });
+});
+
 test('the print flow writes the job to a mocked serial port', async ({ page }) => {
   await loadFixtureFont(page);
   const result = await page.evaluate(
