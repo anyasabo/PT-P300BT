@@ -49,7 +49,9 @@ description = "Run the web unit and parity tests"
 run = "vitest run"
 
 [tasks."test:e2e"]
-description = "Run the browser tests"
+description = "Run the browser tests on the build"
+# One build for each run: two vite builds at the same time stop with an error.
+depends = ["build"]
 run = "playwright test"
 
 [tasks.test]

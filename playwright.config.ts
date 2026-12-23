@@ -11,7 +11,7 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
   use: { baseURL: url, viewport: { width: 1400, height: 900 }, actionTimeout: 5_000 },
   webServer: {
-    command: 'vite build && vite preview',
+    command: 'vite preview',
     url,
     reuseExistingServer: !process.env.CI,
   },
