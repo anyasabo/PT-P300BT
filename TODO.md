@@ -3,7 +3,7 @@
 **Date:** 2026-10-31.
 **Branch:** `main` of `anyasabo/PT-P300BT`. The web GUI work is in [docs/web-roadmap.md](docs/web-roadmap.md).
 
-The items are in priority order. Each item is complete: you do not need to read the other items first.
+For the web GUI, the order in [docs/web-roadmap.md](docs/web-roadmap.md) has priority. The other items are in priority order. Each item is complete: you do not need to read the other items first.
 
 ## Context for all items
 
@@ -76,13 +76,13 @@ The items are in priority order. Each item is complete: you do not need to read 
 2. In `ci.yml`, add a `deploy` job with `needs: check`, `uses: ./.github/workflows/deploy.yml`, and `permissions` of `pages: write` and `id-token: write`.
 3. Run the job only for a push to `main`.
 
-**Do not use** `workflow_run`. It reads the workflow file from the default branch, and `main` does not have this file.
+**Do not use** `workflow_run`. It starts a separate run that is harder to follow than a job with `needs`.
 
 **Done when:** a push that fails CI does not deploy, and a push that passes CI deploys. The `github-pages` environment already permits `main` and `tooling`.
 
 ## 4. Give feedback when PRINT does nothing
 
-**Problem:** if `state.busy` is true, `doPrint` in `web/src/app.ts:541` returns with no message. A live preview sets `state.busy`, so a click on PRINT can have no effect.
+**Problem:** if `state.busy` is true, `doPrint` in `web/src/app.ts:554` returns with no message. A live preview sets `state.busy`, so a click on PRINT can have no effect.
 
 **Change:** wait for the preview to finish, and then print. If a print is in progress, show a message in the status line. Do not start a second print.
 
@@ -94,7 +94,7 @@ The items are in priority order. Each item is complete: you do not need to read 
 
 **Problem:** the printer limit is 499 mm, or 3536 raster lines at 180 DPI. The web GUI refuses a longer label. The Python CLI and GUI send it, and the printer prints only part of it.
 
-**Where:** add the check in `printlabel.py` after `rasterize_label`, before the job goes to the printer. Use the name `MAX_RASTER_LINES`, as in `web/src/app.ts:527`. Raise `_LabelError`.
+**Where:** add the check in `printlabel.py` after `rasterize_label`, before the job goes to the printer. Use the name `MAX_RASTER_LINES`, as in `web/src/app.ts:540`. Raise `_LabelError`.
 
 **Test:** add a test to `tests/test_build_label.py`.
 
@@ -111,7 +111,7 @@ The items are in priority order. Each item is complete: you do not need to read 
 
 **Result:** a length of about 95 mm shows that 0.141 is correct.
 
-**Where:** `web/src/label.ts:71` (`MM_PER_DOT`), `printlabel.py:1708`, `1827`, `1869` and `1977`, and `tests/test_build_label.py`. Use one constant in Python.
+**Where:** `web/src/label.ts:71` (`MM_PER_DOT`), `printlabel.py:1708`, `1827`, `1869` and `1977`, `ptgui.py:1454`, and `tests/test_build_label.py`. Use one constant in Python.
 
 **Done when:** the printed length agrees with the setting. `MAX_RASTER_LINES` counts lines, so it does not change.
 
@@ -121,7 +121,7 @@ The items are in priority order. Each item is complete: you do not need to read 
 
 **Change:** make the probe find features that change the glyphs. A possible method is to compare rendered pixels for each feature tag. Another method is to parse the GSUB table. For an installed font, get the file with `FontData.blob()`.
 
-**Test:** change `test.fail` to `test` at `web/tests/e2e/app.spec.ts:219`.
+**Test:** change `test.fail` to `test` at `web/tests/e2e/app.spec.ts:241`.
 
 **Done when:** the test passes with the fixture font, and the probe does not make the preview slow.
 
@@ -131,7 +131,7 @@ The items are in priority order. Each item is complete: you do not need to read 
 
 **Change:** keep the bytes of each loaded font. Embed them as a `data:` URL in an `@font-face` rule in the SVG. The canvas has no standard property for GSUB features, so the SVG path stays.
 
-**Test:** change `test.fail` to `test` at `web/tests/e2e/app.spec.ts:240`.
+**Test:** change `test.fail` to `test` at `web/tests/e2e/app.spec.ts:262`.
 
 **Done when:** the test passes, and the ink position agrees with the normal path.
 
