@@ -25,7 +25,7 @@ default-groups = ["dev"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".", "native"]
-addopts = "--strict-markers --strict-config -ra"
+addopts = "--strict-markers --strict-config -ra -W error"
 
 [tool.ruff]
 line-length = 100
