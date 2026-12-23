@@ -178,6 +178,22 @@ test.describe('connect', () => {
     await expect(page.locator('#connect-btn')).toBeEnabled();
   });
 
+  test('the advice to quit the browser is only for a NetworkError', async ({ page }) => {
+    await page.evaluate((serviceClassId) => {
+      Object.assign(navigator.serial, {
+        requestPort: async () => ({
+          getInfo: () => ({ bluetoothServiceClassId: serviceClassId }),
+          open: async () => {
+            throw new DOMException('The port is already open.', 'InvalidStateError');
+          },
+        }),
+      });
+    }, PRINTER_SERVICE);
+    await page.click('#connect-btn');
+    await expect(page.locator('#log')).toContainText('InvalidStateError, after ');
+    await expect(page.locator('#log')).not.toContainText('quit the browser');
+  });
+
   test('a Bluetooth open is retried', async ({ page }) => {
     await stubPortThatOpensOnRetry(page);
     await page.click('#connect-btn');

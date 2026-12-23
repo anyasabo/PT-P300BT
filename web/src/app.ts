@@ -477,6 +477,8 @@ async function connectPrinter() {
     started = performance.now();
     await transport.open(9600, (attempt) => {
       log(`=> Attempt ${attempt} failed, retrying while the Bluetooth link is up...`);
+      // Not known yet: does this tell a printer that is off from a stuck connection?
+      log(`   port.connected is ${transport.port.connected}`);
     });
     state.transport = transport;
     state.connected = true;
@@ -493,7 +495,7 @@ async function connectPrinter() {
     if (started !== null) {
       msg += ` (${errorName(e)}, after ${((performance.now() - started) / 1000).toFixed(1)} s)`;
       msg += '. Check that the printer is on: it turns itself off when idle.';
-      if (port?.getInfo().bluetoothServiceClassId) {
+      if (errorName(e) === 'NetworkError' && port?.getInfo().bluetoothServiceClassId) {
         // Chrome on macOS can keep an old connection to the printer after a
         // disconnect. Each new open then fails until the browser quits: a
         // restart of the printer or of Bluetooth does not help. The error is
@@ -501,8 +503,7 @@ async function connectPrinter() {
         msg +=
           ' If it is on, quit the browser fully (Cmd+Q on a Mac) and open it again:' +
           ' it can hold an old connection to the printer.';
-        // Not known yet: does this tell the two causes apart?
-        log(`=> After the failure, port.connected is ${port.connected}.`);
+        log(`=> After the last attempt, port.connected is ${port.connected}.`);
       }
     }
     if (/user gesture/i.test(msg)) {
