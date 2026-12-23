@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Designer } from '../designer.svelte';
-  import { ctx2d } from '../label';
+  import { ctx2d } from '../label/canvas';
   import { type Label, printedDots } from '../raster';
   import { fitScale, TRUE_SIZE, zoomIn, zoomOut } from '../zoom';
 

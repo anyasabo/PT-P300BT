@@ -2,7 +2,8 @@
  * raster.ts — from the label image to the bytes for the printer, and its limits.
  */
 
-import { buildLabel, ctx2d, HEIGHT_OF_THE_IMAGE, type LabelArgs, rasterizeLabel } from './label';
+import { buildLabel, HEIGHT_OF_THE_IMAGE, type LabelArgs, rasterizeLabel } from './label';
+import { ctx2d } from './label/canvas';
 
 // The printer accepts a job over the limit but does not print it correctly.
 export const MAX_RASTER_LINES = 3536; // 499 mm at 180 DPI

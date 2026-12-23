@@ -10,6 +10,14 @@ import { execFileSync } from 'node:child_process';
 import { createCanvas } from 'canvas';
 import { describe, expect, test } from 'vitest';
 import * as L from '../../src/label';
+import { ctx2d } from '../../src/label/canvas';
+import { isEmojiChar } from '../../src/label/emoji';
+import { MixedFont, WebFont } from '../../src/label/font';
+import {
+  calculateMultilineDimensions,
+  decodeUnicodeEscapes,
+  expandTabs,
+} from '../../src/label/text';
 import { baseArgs, FONT_FAMILY, FONT_PATH, REPO_ROOT } from '../helpers';
 
 const PY_HELLO = `
@@ -33,14 +41,14 @@ describe('Python reference (printlabel.py)', () => {
 });
 
 describe('isEmojiChar', () => {
-  test('grinning face is emoji', () => expect(L.isEmojiChar('\u{1F600}')).toBe(true));
-  test('letter A is not emoji', () => expect(L.isEmojiChar('A')).toBe(false));
-  test('variation selector is not emoji', () => expect(L.isEmojiChar('\uFE0F')).toBe(false));
-  test('ZWJ is not emoji', () => expect(L.isEmojiChar('\u200D')).toBe(false));
+  test('grinning face is emoji', () => expect(isEmojiChar('\u{1F600}')).toBe(true));
+  test('letter A is not emoji', () => expect(isEmojiChar('A')).toBe(false));
+  test('variation selector is not emoji', () => expect(isEmojiChar('\uFE0F')).toBe(false));
+  test('ZWJ is not emoji', () => expect(isEmojiChar('\u200D')).toBe(false));
 });
 
 describe('WebFont measurement', () => {
-  const f = new L.WebFont(FONT_FAMILY, 40);
+  const f = new WebFont(FONT_FAMILY, 40);
 
   test('getlength', () => {
     expect(f.getlength('Hello')).toBeGreaterThan(0);
@@ -54,16 +62,16 @@ describe('WebFont measurement', () => {
 });
 
 describe('calculateMultilineDimensions', () => {
-  const f = new L.MixedFont(FONT_FAMILY, 40, {});
+  const f = new MixedFont(FONT_FAMILY, 40, {});
 
   test('three lines', () => {
-    const d = L.calculateMultilineDimensions(['A', 'B', 'C'], f, 1.2);
+    const d = calculateMultilineDimensions(['A', 'B', 'C'], f, 1.2);
     expect(d.height).toBeGreaterThan(0);
     expect(d.lineHeights.length).toBe(3);
   });
 
   test('single line height == rounded line height', () => {
-    const single = L.calculateMultilineDimensions(['A'], f, 1.2);
+    const single = calculateMultilineDimensions(['A'], f, 1.2);
     expect(single.height).toBe(Math.round(single.lineHeights[0] ?? Number.NaN));
   });
 });
@@ -139,13 +147,13 @@ describe('buildLabel', () => {
 
   test('a fixed width with no text and no image is an empty label', async () => {
     await expect(L.buildLabel(baseArgs({ text_to_print: [], fixed_width: 30 }))).rejects.toThrow(
-      'Null image generated.',
+      'The label is empty.',
     );
   });
 
   test('empty text throws', async () => {
     await expect(L.buildLabel(baseArgs({ text_to_print: [''] }))).rejects.toThrow(
-      'Null image generated.',
+      'The label is empty.',
     );
   });
 
@@ -172,21 +180,20 @@ describe('rasterizeLabel', () => {
     // node-canvas stands in for the browser canvas.
     const padded = L.rasterizeLabel(img as unknown as HTMLCanvasElement, { threshold: 75 });
     expect(padded.width).toBe(128);
-    const data = L.ctx2d(padded).getImageData(0, 0, 128, 20).data;
+    const data = ctx2d(padded).getImageData(0, 0, 128, 20).data;
     const values = new Set(data.filter((_, i) => i % 4 === 0));
     expect([...values].every((v) => v === 0 || v === 255)).toBe(true);
   });
 });
 
 describe('expandTabs', () => {
-  test('tab expands to next multiple of 4', () => expect(L.expandTabs('a\tb', 4)).toBe('a   b'));
-  test('tab at column 4 -> 4 spaces', () => expect(L.expandTabs('abcd\te', 4)).toBe('abcd    e'));
-  test('no tabs unchanged', () => expect(L.expandTabs('no tabs', 8)).toBe('no tabs'));
+  test('tab expands to next multiple of 4', () => expect(expandTabs('a\tb', 4)).toBe('a   b'));
+  test('tab at column 4 -> 4 spaces', () => expect(expandTabs('abcd\te', 4)).toBe('abcd    e'));
+  test('no tabs unchanged', () => expect(expandTabs('no tabs', 8)).toBe('no tabs'));
 });
 
 describe('decodeUnicodeEscapes', () => {
-  test('\\u0041 -> A', () => expect(L.decodeUnicodeEscapes('\\u0041')).toBe('A'));
-  test('\\U0001F600 -> emoji', () =>
-    expect(L.decodeUnicodeEscapes('\\U0001F600')).toBe('\u{1F600}'));
-  test('plain unchanged', () => expect(L.decodeUnicodeEscapes('plain')).toBe('plain'));
+  test('\\u0041 -> A', () => expect(decodeUnicodeEscapes('\\u0041')).toBe('A'));
+  test('\\U0001F600 -> emoji', () => expect(decodeUnicodeEscapes('\\U0001F600')).toBe('\u{1F600}'));
+  test('plain unchanged', () => expect(decodeUnicodeEscapes('plain')).toBe('plain'));
 });

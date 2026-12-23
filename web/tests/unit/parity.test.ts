@@ -10,6 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, test } from 'vitest';
 import * as L from '../../src/label';
+import { ctx2d } from '../../src/label/canvas';
 import { baseArgs, REPO_ROOT } from '../helpers';
 
 const CASES = {
@@ -57,7 +58,7 @@ async function jsRaster(
 ): Promise<{ width: number; height: number; bytes: Uint8Array }> {
   const image = await L.buildLabel(args);
   const padded = L.rasterizeLabel(image, args);
-  const d = L.ctx2d(padded).getImageData(0, 0, padded.width, padded.height).data;
+  const d = ctx2d(padded).getImageData(0, 0, padded.width, padded.height).data;
   const bytes = new Uint8Array(padded.width * padded.height);
   // rasterizeLabel() mirrors printlabel.rasterize_label: after the
   // invert+threshold the INK is the bright (255) pixel, and PIL packs a

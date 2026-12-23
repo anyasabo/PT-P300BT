@@ -17,7 +17,8 @@ import {
   mayListFonts,
   regularStyle,
 } from './fonts';
-import { type LabelArgs, MM_PER_DOT, probeLigatureFeatures } from './label';
+import { type LabelArgs, MM_PER_DOT } from './label';
+import { probeLigatureFeatures } from './label/ligatures';
 import {
   doPrintJob,
   errorMessage,
