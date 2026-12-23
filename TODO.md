@@ -1,16 +1,16 @@
 # TODO
 
-**Date:** 2026-10-31.
-**Branch:** `main` of `anyasabo/PT-P300BT`. The web GUI work is in [docs/web-roadmap.md](docs/web-roadmap.md).
+**Date:** 2026-12-23.
+**Branch:** `main` of `anyasabo/PT-P300BT`. The state of the web GUI is in [docs/web-roadmap.md](docs/web-roadmap.md).
 
-For the web GUI, the order in [docs/web-roadmap.md](docs/web-roadmap.md) has priority. The other items are in priority order. Each item is complete: you do not need to read the other items first.
+The items are in priority order. The numbers of complete items are not used again. Each item is complete: you do not need to read the other items first.
 
 ## Context for all items
 
 - This fork has a Python tool (`printlabel.py`, `ptgui.py`) and a web GUI (`web/src/`) for the Brother PT-P300BT label printer.
 - The web GUI is a port of the Python tool. If you change the layout or the protocol, change both.
 - Run `mise install && mise run setup` once. Run `mise run check` before each push. Refer to [CONTRIBUTING.md](CONTRIBUTING.md).
-- The site is at https://anyasabo.github.io/PT-P300BT/. A push to `main` publishes it immediately. CI does not stop the deploy (item 3).
+- The site is at https://anyasabo.github.io/PT-P300BT/. A push to `main` publishes it after all checks pass.
 - Do not use pull requests. Push to `main`.
 - Do not open upstream issues or pull requests.
 - Write documents and commit messages in Simplified Technical English.
@@ -18,26 +18,19 @@ For the web GUI, the order in [docs/web-roadmap.md](docs/web-roadmap.md) has pri
 
 ## Summary
 
-| #   | Item                                  | Size   | Needs   |
-| --- | ------------------------------------- | ------ | ------- |
-| 1   | Test the live site on the printer     | Small  | Printer |
-| 2   | Make the No print checkbox operate    | Small  | None    |
-| 3   | Deploy only after CI passes           | Small  | None    |
-| 4   | Give feedback when PRINT does nothing | Small  | None    |
-| 5   | Stop long labels in Python            | Small  | None    |
-| 6   | Measure the dot size                  | Small  | Printer |
-| 7   | Find ligatures in monospaced fonts    | Medium | None    |
-| 8   | Keep the loaded font in ligature mode | Medium | None    |
-| 9   | Fix the small web bugs                | Small  | None    |
-| 10  | Test the release and CodeQL workflows | Small  | A tag   |
-| 11  | Add Python test coverage              | Medium | None    |
-| 12  | Remove the ctypes warning             | Small  | None    |
-| 13  | Resolve the two parity differences    | Medium | Linux   |
-| 14  | Remove the `tooling` branch           | Small  | None    |
+| #   | Item                                     | Size   | Needs   |
+| --- | ---------------------------------------- | ------ | ------- |
+| 1   | Test the live site on the printer        | Small  | Printer |
+| 6   | Measure the dot size                     | Small  | Printer |
+| 9   | Find the extra dots above lowercase text | Small  | None    |
+| 10  | Test the release and CodeQL workflows    | Small  | A tag   |
+| 11  | Add Python test coverage                 | Medium | None    |
+| 13  | Resolve the two parity differences       | Medium | Linux   |
+| 15  | Draw emoji in Python on macOS            | Medium | A Mac   |
 
 ## 1. Test the live site on the printer
 
-**Why:** the TypeScript build has not printed a label. The Bluetooth retry has not operated in Chrome, because the last connections had a link already.
+**Why:** the Svelte page did not print on a real printer yet. The Bluetooth retry did not operate in Chrome yet, because the last connections had a link already.
 
 **Steps:**
 
@@ -45,60 +38,11 @@ For the web GUI, the order in [docs/web-roadmap.md](docs/web-roadmap.md) has pri
 2. Open the live site in Chrome. The new address asks for the font and serial permissions again.
 3. Click **Connect printer**. Select the entry that does not start with `cu.`.
 4. Print `SOS`.
+5. Do the other printer tests in [docs/web-roadmap.md](docs/web-roadmap.md).
 
 **Done when:** the log shows `Attempt 1 failed` and then `Printer connected`, and the tops of the letters are complete on the tape.
 
 **If it fails:** copy the page log and all of `chrome://device-log`. The cause is in `SerialTransport.open` in `web/src/printer.ts`. The root cause is [Chromium issue 569041183](https://issues.chromium.org/issues/569041183). The Bluetooth link stays up for about 6 seconds after the first attempt fails.
-
-## 2. Make the No print checkbox operate
-
-**Problem:** a user can select **No print**, click PRINT, and the printer still uses tape.
-
-**Where:**
-
-- `web/src/app.ts:276`: `makeArgs(noPrint)` sets `no_print` from its argument. `doPrint` calls `makeArgs(false)`, so the checkbox has no effect.
-- `ptgui.py:1538`: `_do_print` calls `self._make_args(no_print=False)`. It has the same problem.
-- If `no_print` is true, `web/src/printer.ts:715` and `labelmaker.py:191` already skip the print command.
-
-**Change:** read the checkbox at the two locations: `bool('no_print')` in `app.ts` and `self.vars["no_print"].get()` in `ptgui.py`.
-
-**Test:** add a Playwright test with the mock port from the connect tests in `web/tests/e2e/app.spec.ts`. Select the checkbox, print, and make sure that the last byte written is not `0x1a`.
-
-**Done when:** the test passes, and `mise run check` passes.
-
-## 3. Deploy only after CI passes
-
-**Problem:** `.github/workflows/deploy.yml` starts on each push, at the same time as CI. A failed build can go live.
-
-**Change:** move the deploy into `.github/workflows/ci.yml`:
-
-1. Change the trigger of `deploy.yml` to `workflow_call`.
-2. In `ci.yml`, add a `deploy` job with `needs: check`, `uses: ./.github/workflows/deploy.yml`, and `permissions` of `pages: write` and `id-token: write`.
-3. Run the job only for a push to `main`.
-
-**Do not use** `workflow_run`. It starts a separate run that is harder to follow than a job with `needs`.
-
-**Done when:** a push that fails CI does not deploy, and a push that passes CI deploys. The `github-pages` environment already permits `main` and `tooling`.
-
-## 4. Give feedback when PRINT does nothing
-
-**Problem:** if `state.busy` is true, `doPrint` in `web/src/app.ts:554` returns with no message. A live preview sets `state.busy`, so a click on PRINT can have no effect.
-
-**Change:** wait for the preview to finish, and then print. If a print is in progress, show a message in the status line. Do not start a second print.
-
-**Test:** add a Playwright test that clicks PRINT during a preview. The over-limit print test in `web/tests/e2e/app.spec.ts` has a retry loop for this problem: remove the loop.
-
-**Done when:** one click always gives a print or a message.
-
-## 5. Stop long labels in Python
-
-**Problem:** the printer limit is 499 mm, or 3536 raster lines at 180 DPI. The web GUI refuses a longer label. The Python CLI and GUI send it, and the printer prints only part of it.
-
-**Where:** add the check in `printlabel.py` after `rasterize_label`, before the job goes to the printer. Use the name `MAX_RASTER_LINES`, as in `web/src/app.ts:540`. Raise `_LabelError`.
-
-**Test:** add a test to `tests/test_build_label.py`.
-
-**Done when:** a label over the limit gives an error and sends no data. `-n` also gives the error, so that a user finds the problem early.
 
 ## 6. Measure the dot size
 
@@ -106,44 +50,22 @@ For the web GUI, the order in [docs/web-roadmap.md](docs/web-roadmap.md) has pri
 
 **Steps:**
 
-1. Print a label with **Fixed width** set to 100 mm. Add `|` at each end of the text, so that you can measure the distance.
+1. Print a label with **Stretch text to** set to 100 mm. Add `|` at each end of the text, so that you can measure the distance.
 2. Measure the printed length.
 
-**Result:** a length of about 95 mm shows that 0.141 is correct.
+**Result:** a length of about 94 mm shows that 0.141 is correct.
 
-**Where:** `web/src/label.ts:71` (`MM_PER_DOT`), `printlabel.py:1708`, `1827`, `1869` and `1977`, `ptgui.py:1454`, and `tests/test_build_label.py`. Use one constant in Python.
+**Where:** `MM_PER_DOT` in `web/src/label.ts`, each `0.149` in `printlabel.py` and `ptgui.py`, and `tests/test_build_label.py`. Use one constant in Python.
 
 **Done when:** the printed length agrees with the setting. `MAX_RASTER_LINES` counts lines, so it does not change.
 
-## 7. Find ligatures in monospaced fonts
+## 9. Find the extra dots above lowercase text
 
-**Problem:** `probeLigatureFeatures` in `web/src/label.ts:259` compares text widths. A feature in a monospaced font does not change the width, so the list is empty. Python reads the GSUB table in `_lig_features` (`printlabel.py:549`).
+**Problem:** on text with lowercase ascenders, for example `hug` in TeX Gyre Adventor Bold, a sliver of about 8 dots goes on row 11. That row is above the printed area.
 
-**Change:** make the probe find features that change the glyphs. A possible method is to compare rendered pixels for each feature tag. Another method is to parse the GSUB table. For an installed font, get the file with `FontData.blob()`.
+**Where:** find why the whole-dot measurements in `WebFont.getbbox` (`web/src/label/font.ts`) do not include it.
 
-**Test:** change `test.fail` to `test` at `web/tests/e2e/app.spec.ts:241`.
-
-**Done when:** the test passes with the fixture font, and the probe does not make the preview slow.
-
-## 8. Keep the loaded font in ligature mode
-
-**Problem:** with a ligature feature on, `svgRender` in `web/src/label.ts:304` draws an SVG image. An SVG image cannot see the fonts of the page, so a font from **Load font file** changes to a default font. Installed fonts are correct.
-
-**Change:** keep the bytes of each loaded font. Embed them as a `data:` URL in an `@font-face` rule in the SVG. The canvas has no standard property for GSUB features, so the SVG path stays.
-
-**Test:** change `test.fail` to `test` at `web/tests/e2e/app.spec.ts:262`.
-
-**Done when:** the test passes, and the ink position agrees with the normal path.
-
-## 9. Fix the small web bugs
-
-Each bug is one small commit.
-
-- `svgRender` at `web/src/label.ts:329` does not escape the family, the fill or the stroke for XML. A font name with `&` can stop the SVG. Use `_escapeXml`.
-- `buildLabel` at `web/src/label.ts:1051` changes `args.line_spacing`. Use a local variable.
-- `loadFontFile` at `web/src/app.ts:236` adds a new option for each load. Replace an option with the same name. Clear the file input value after a load, so that the same file can load again.
-- On text with lowercase ascenders, for example `hug` in TeX Gyre Adventor Bold, a sliver of about 8 dots goes on row 11. Find why the whole-dot metrics in `WebFont.getbbox` do not include it.
-- `fontbrowser._humanize` documents that `arialbd.ttf` gives `Arial Bold`, but it gives `Arialbd`. Fix the code or the docstring.
+**Done when:** a test with this text has no ink above row 12.
 
 ## 10. Test the release and CodeQL workflows
 
@@ -157,26 +79,17 @@ Each bug is one small commit.
 
 ## 11. Add Python test coverage
 
-**Now:** 34% in total. `printlabel.py` has 37%, `native/btcommon.py` has 22%, and `ptgui.py` has no tests.
+**On 2026-10-31:** 34% in total. `printlabel.py` has 37%, `native/btcommon.py` has 22%, and `ptgui.py` has one test.
 
 **Priority:**
 
-1. `labelmaker.do_print_job` with a fake serial port. Use the fake from `tests/test_print_status.py`.
-2. `printlabel.process_image` and `--merge`.
-3. The `main()` argument errors.
-4. The name selection in `btcommon.find_device`.
+1. The error paths of `labelmaker.do_print_job`. `tests/test_protocol_golden.py` has a fake printer and covers the usual path.
+2. The `main()` argument errors.
+3. The name selection in `btcommon.find_device`.
 
 Do not add tests for the Tk windows. To test logic in `ptgui.py`, move it out of that file first.
 
-**Done when:** the four areas have tests, and `pytest --cov` shows the increase.
-
-## 12. Remove the ctypes warning
-
-**Problem:** Python 3.15 gives a `DeprecationWarning` for `StatusRegister` in `ptstatus.py:135`, because of `_pack_`.
-
-**Change:** do what the warning text tells you. Make sure that `tests/test_print_status.py` still sees 32 bytes and the same offsets.
-
-**Done when:** `pytest` has no warnings. Then add `-W error` to `addopts` in `pyproject.toml`.
+**Done when:** the three areas have tests, and `pytest --cov` shows the increase.
 
 ## 13. Resolve the two parity differences
 
@@ -186,16 +99,18 @@ Do not add tests for the Tk windows. To test logic in `ptgui.py`, move it out of
 
 **Done when:** the cases are in the normal list, or a comment gives the cause and the reason to keep the difference.
 
-## 14. Remove the `tooling` branch
+## 15. Draw emoji in Python on macOS
 
-`main` has all the work of `tooling` since 2026-12-23.
+**Problem:** on macOS, `printlabel.py` and `ptgui.py` print an empty space for each emoji. The web GUI draws them correctly.
 
-**Change:** remove `tooling` from the deploy branches and from the `github-pages` environment. Update `CONTRIBUTING.md`. Then remove the branch.
+**Cause:** `_find_emoji_font` cannot read `Apple Color Emoji.ttc`, because `TTFont` needs `fontNumber` for a collection. The `except` hides the error. With `fontNumber=0`, `_emoji_raster_to_height` then fails, and the emoji has no width. The font has bitmaps only: Pillow accepts 20, 32, 40, 48, 64, 96 and 160 pixels, and no other size in a test of 11 sizes. It has no outline for the black emoji.
 
-**Done when:** a push to `main` deploys the site, and no file refers to `tooling`.
+**Change:** set `fontNumber=0`, use the 160 pixel bitmap, and use the brightness limits for the black emoji.
+
+**Done when:** a test on macOS finds ink in the emoji space.
 
 ## Rejected
 
-- **Automatic split of long labels:** the user decided against it. The length check stops bad prints, and a split by hand is fast. Also, flag pairs and the gaps between pairs use the same spaces, and several jobs waste about 2.6 cm of tape each.
+- **Automatic split of one long text:** the user decided against it. The page can print each image as its own label, which is a different function. The length check stops bad prints, and a split by hand is fast. Also, flag pairs and the gaps between pairs use the same spaces, and several jobs waste about 2.6 cm of tape each.
 - **Local Python bridge for printing:** it cannot operate from GitHub Pages.
 - **Upstream pull requests:** upstream has no commit since 2026-09-16, and this fork has a different structure.
