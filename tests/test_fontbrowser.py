@@ -8,6 +8,7 @@ import fontbrowser
     [
         ("Arial-Bold.ttf", "Arial Bold"),
         ("calibri.ttf", "Calibri"),
+        ("arialbd.ttf", "Arialbd"),
         ("texgyreadventor-bold.otf", "Texgyreadventor Bold"),
         ("wingding.ttf", None),
     ],

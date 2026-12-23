@@ -58,8 +58,11 @@ def list_system_fonts():
 
 
 def _humanize(filename):
-    """'arialbd.ttf' -> 'Arial Bold'; '_-
-    ' stripped; 'uidereg.ttf' etc. skipped."""
+    """Make a label from a font file name: 'Arial-Bold.ttf' -> 'Arial Bold'.
+
+    A style needs a separator or a capital before it, because 'calibri' must not lose its
+    'bi'. Thus 'arialbd.ttf' -> 'Arialbd'. Symbol fonts give None.
+    """
     import re
 
     stem = os.path.splitext(filename)[0]
