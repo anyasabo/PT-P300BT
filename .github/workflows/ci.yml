@@ -15,13 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
+  linux:
+    runs-on: ubuntu-latest
+    steps: &check
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: mise run setup
@@ -30,8 +26,14 @@ jobs:
         run: mise exec -- npx playwright install-deps chromium webkit
       - run: mise run check
 
+  macos:
+    runs-on: macos-latest
+    steps: *check
+
+  # The deploy does not wait for macOS. On 2026-12-23 GitHub had no macOS runner for 51
+  # minutes, and the job then failed. Linux runs all tests, also the parity with Python.
   deploy:
-    needs: check
+    needs: linux
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     permissions:
       contents: read

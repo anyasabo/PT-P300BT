@@ -13,7 +13,7 @@ Updated 2026-12-23. The audit with [web-quality-skills][wqs] at `afa8da9` gave a
 | Label         | `web/src/label.ts` and `web/src/label/`. The parity tests compare it with Python.         |
 | Print path    | A browser test clicks Connect and Print, and compares all bytes with the Python tools.    |
 | Accessibility | axe finds no WCAG 2.2 AA violation in the tested states, in the light and the dark theme. |
-| Deploy        | A push to `main` deploys only after all checks pass.                                      |
+| Deploy        | A push to `main` deploys only after all checks pass on Linux.                             |
 | Versions      | `mise run update` updates everything. No package is older than its latest stable version. |
 | JavaScript    | 43.6 kB with gzip. It was 15.6 kB before Svelte.                                          |
 

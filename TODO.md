@@ -10,7 +10,7 @@ The items are in priority order. The numbers of complete items are not used agai
 - This fork has a Python tool (`printlabel.py`, `ptgui.py`) and a web GUI (`web/src/`) for the Brother PT-P300BT label printer.
 - The web GUI is a port of the Python tool. If you change the layout or the protocol, change both.
 - Run `mise install && mise run setup` once. Run `mise run check` before each push. Refer to [CONTRIBUTING.md](CONTRIBUTING.md).
-- The site is at https://anyasabo.github.io/PT-P300BT/. A push to `main` publishes it after all checks pass.
+- The site is at https://anyasabo.github.io/PT-P300BT/. A push to `main` publishes it after all checks pass on Linux.
 - Do not use pull requests. Push to `main`.
 - Do not open upstream issues or pull requests.
 - Write documents and commit messages in Simplified Technical English.
