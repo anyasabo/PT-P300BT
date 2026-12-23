@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { FIELDS } from '../../src/settings';
-import { STRIP_PATH } from '../helpers';
+import { FONT_PATH, STRIP_PATH } from '../helpers';
 import {
   connect,
   expect,
@@ -26,10 +26,19 @@ import {
 
 const PRINTER_SERVICE = '00001101-0000-1000-8000-00805f9b34fb';
 
-async function stubLocalFonts(page: Page, fonts: Partial<FontData>[]): Promise<void> {
-  await page.evaluate((list) => {
-    Object.assign(window, { queryLocalFonts: async () => list });
-  }, fonts);
+type StubFont = Pick<FontData, 'family' | 'style' | 'postscriptName'>;
+
+// Each font has the file of the fixture font, for the list of features.
+async function stubLocalFonts(page: Page, fonts: StubFont[]): Promise<void> {
+  const file = [...readFileSync(FONT_PATH)];
+  await page.evaluate(
+    ({ fonts, file }) => {
+      const blob = async () => new Blob([Uint8Array.from(file)]);
+      const list = fonts.map((font) => ({ ...font, blob }));
+      Object.assign(window, { queryLocalFonts: async () => list });
+    },
+    { fonts, file },
+  );
 }
 
 // A Bluetooth port whose first open fails like Chrome's does on macOS.
@@ -85,6 +94,7 @@ test.describe('font list', () => {
     expect(await optionValues(page, '#fontname')).toEqual(['Arial', 'Zed 3D']);
     await expect(page.locator('#fontname')).toHaveValue('Arial');
     await expect(page.locator('#fontstyle')).toHaveValue('ArialMT');
+    expect(await optionValues(page, '#ligatures')).toContain('ss02');
     await page.selectOption('#fontname', 'Zed 3D');
     await expect(page.locator('#fontstyle')).toBeHidden();
   });
@@ -195,33 +205,19 @@ test.describe('ligatures', () => {
     await expect(page.locator('#ligature-status')).toContainText('OpenType feature');
   });
 
-  // Known bug: probeLigatureFeatures only sees a feature that changes the text
-  // width, and no feature changes a width in a monospaced font. The fixture has
-  // ss01..ss10, zero and calt, but the list stays empty.
-  test.fail('the list offers the features of a monospaced font', async ({ page }) => {
+  test('the list offers the features of a monospaced font', async ({ page }) => {
     expect(await optionValues(page, '#ligatures')).toContain('ss02');
   });
 
   test('a GSUB feature changes the preview', async ({ page }) => {
     const off = await setText(page, '000');
-    // The list cannot offer `zero` (see above), so add it like the probe would.
-    await page.evaluate(() => {
-      const list = document.querySelector<HTMLSelectElement>('#ligatures');
-      if (list) list.disabled = false;
-      list?.add(new Option('zero', 'zero'));
-    });
     const on = await previewChange(page, () => page.selectOption('#ligatures', 'zero'));
     expect(on.ink).not.toBe(off.ink);
     const back = await previewChange(page, () => page.selectOption('#ligatures', ''));
     expect(back.ink).toBe(off.ink);
   });
 
-  // Known bug: svgRender draws through an SVG image, and an SVG image cannot
-  // see the FontFaces of the page, so a loaded font falls back to the default
-  // font as soon as a feature is on. ss01 does not touch these letters, so the
-  // two renders match when the right font is used. Observed: 86% (macOS) and
-  // 98% (Linux) of the ink differs here, and 0% with the font installed.
-  test.fail('a feature render keeps the loaded font', async ({ page }) => {
+  test('a feature render keeps the loaded font', async ({ page }) => {
     const dots = () =>
       page.evaluate(() => {
         const c = document.querySelector<HTMLCanvasElement>('#preview-canvas');
@@ -232,11 +228,6 @@ test.describe('ligatures', () => {
       });
     await setText(page, 'HIW');
     const plain = await dots();
-    await page.evaluate(() => {
-      const list = document.querySelector<HTMLSelectElement>('#ligatures');
-      if (list) list.disabled = false;
-      list?.add(new Option('ss01', 'ss01'));
-    });
     await page.selectOption('#ligatures', 'ss01');
     await page.waitForTimeout(400); // longer than the 150 ms preview delay
     const feature = await dots();

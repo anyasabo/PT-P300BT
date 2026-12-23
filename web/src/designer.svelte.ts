@@ -11,6 +11,7 @@ import {
   activateStyle,
   COMMON_FONTS,
   canListFonts,
+  fontFeatures,
   type InstalledFonts,
   listInstalledFonts,
   loadFontFile,
@@ -18,7 +19,6 @@ import {
   regularStyle,
 } from './fonts';
 import { type LabelArgs, MM_PER_DOT } from './label';
-import { probeLigatureFeatures } from './label/ligatures';
 import {
   doPrintJob,
   errorMessage,
@@ -250,16 +250,23 @@ export class Designer {
   }
 
   async #applyFont(): Promise<void> {
-    const style = this.fontStyle;
+    const { fontFamily: family, fontStyle: style } = this;
     try {
       if (style) await activateStyle(style);
     } catch (e) {
       this.fontNote = `The font style failed: ${errorMessage(e)}`;
       return;
     }
-    if (style !== this.fontStyle) return; // The user selected a different style.
-    this.drawnFont = style || this.fontFamily;
-    this.ligatureFeatures = probeLigatureFeatures(this.drawnFont);
+    // During an await, the user can select a different font.
+    const isOld = () => style !== this.fontStyle || family !== this.fontFamily;
+    if (isOld()) return;
+    this.drawnFont = style || family;
+    const features = await fontFeatures(
+      family,
+      this.fontStyles.find((s) => s.postscriptName === style),
+    );
+    if (isOld()) return;
+    this.ligatureFeatures = features;
     if (!this.ligatureFeatures.includes(this.ligatures)) this.ligatures = '';
   }
 

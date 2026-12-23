@@ -2,6 +2,9 @@
  * fonts.ts — the font lists of the browser and of the user.
  */
 
+import { featureTags } from './font-file';
+import { embedFont, probeLigatureFeatures } from './label/ligatures';
+
 // Used until the browser gives the list of installed fonts.
 export const COMMON_FONTS = [
   'Arial',
@@ -31,10 +34,7 @@ export const COMMON_FONTS = [
   'Verdana',
 ];
 
-export interface FontStyle {
-  style: string;
-  postscriptName: string;
-}
+export type FontStyle = Pick<FontData, 'style' | 'postscriptName' | 'blob'>;
 
 /** The styles of each installed family, in alphabetical order of the family. */
 export type InstalledFonts = Map<string, FontStyle[]>;
@@ -51,10 +51,8 @@ export async function listInstalledFonts(): Promise<InstalledFonts> {
   const fonts = await window.queryLocalFonts();
   if (!fonts.length) throw new Error('The browser gave no fonts. Allow fonts for this site.');
   const families: InstalledFonts = new Map();
-  for (const { family, style, postscriptName } of fonts) {
-    const styles = families.get(family) ?? [];
-    styles.push({ style, postscriptName });
-    families.set(family, styles);
+  for (const font of fonts) {
+    families.set(font.family, [...(families.get(font.family) ?? []), font]);
   }
   return new Map([...families].sort(([a], [b]) => a.localeCompare(b)));
 }
@@ -75,14 +73,29 @@ export async function activateStyle(postscriptName: string): Promise<void> {
   activeStyles.add(postscriptName);
 }
 
+const loadedFeatures = new Map<string, string[] | null>();
+
 /** Adds the font to the page and gives its family name: the name of the file. */
 export async function loadFontFile(file: File): Promise<string> {
   const family = file.name.replace(/\.[^.]+$/, '');
-  const face = new FontFace(family, await file.arrayBuffer());
+  const bytes = await file.arrayBuffer();
+  const face = new FontFace(family, bytes);
   await face.load();
   for (const old of [...document.fonts]) {
     if (old.family.replace(/^["']|["']$/g, '') === family) document.fonts.delete(old);
   }
   document.fonts.add(face);
+  loadedFeatures.set(family, featureTags(bytes));
+  await embedFont(family, bytes);
   return family;
+}
+
+/** The OpenType features of a font. Without its file, only features that change a width. */
+export async function fontFeatures(family: string, style?: FontStyle): Promise<string[]> {
+  let tags = loadedFeatures.get(family) ?? null;
+  if (style) {
+    const file = await style.blob().catch(() => null);
+    tags = file && featureTags(await file.arrayBuffer());
+  }
+  return tags ?? probeLigatureFeatures(style?.postscriptName ?? family);
 }

@@ -10,14 +10,6 @@
 import { ctx2d } from './canvas';
 import { cssFamily, type MixedFont } from './font';
 
-// ---------------------------------------------------------------------------
-// Ligature shaping (GSUB features) — mirrors printlabel.py's _lig_* helpers.
-//
-// Chrome/Edge shape SVG <text> with HarfBuzz (the same engine uharfbuzz
-// wraps), so `font-feature-settings` reproduces the Python ligature
-// substitution exactly. Measurement is synchronous (getComputedTextLength);
-// rendering is async (SVG -> Image -> canvas) and cached per (text, font).
-// ---------------------------------------------------------------------------
 const _SVG_NS = 'http://www.w3.org/2000/svg';
 let _svgRoot: SVGSVGElement | null = null;
 function _svgAvailable(): boolean {
@@ -198,6 +190,21 @@ function _ligKey(
 ): string {
   return `${text}\u0000${family}\u0000${size}\u0000${feature}\u0000${fill}\u0000${strokeWidth}\u0000${strokeFill || ''}`;
 }
+// An SVG picture cannot see the fonts that the page loaded, so it must contain them.
+const _embeddedFonts = new Map<string, string>();
+
+/** Makes a loaded font file available to text with a feature. */
+export async function embedFont(family: string, file: ArrayBuffer): Promise<void> {
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(new Blob([file], { type: 'font/ttf' }));
+  });
+  _embeddedFonts.set(family, url);
+  _ligRenderCache.clear(); // An earlier file can have the same name.
+}
+
 function svgRender(
   text: string,
   family: string,
@@ -221,8 +228,12 @@ function svgRender(
       strokeWidth > 0 && strokeFill
         ? ` stroke="${_escapeXml(strokeFill)}" stroke-width="${strokeWidth * 2}" stroke-linejoin="round"`
         : '';
+    const fontUrl = _embeddedFonts.get(family);
+    const fontFace = fontUrl
+      ? `<style>@font-face{font-family:${_escapeXml(cssFamily(family))};src:url(${fontUrl})}</style>`
+      : '';
     const svg =
-      `<svg xmlns="${_SVG_NS}" width="${w}" height="${h}">` +
+      `<svg xmlns="${_SVG_NS}" width="${w}" height="${h}">${fontFace}` +
       `<text x="${pad}" y="${baseline}" font-family="${_escapeXml(cssFamily(family))}" font-size="${size}" ` +
       `fill="${_escapeXml(fill)}"${stroke} style="font-feature-settings:'${feature}' 1">` +
       `${_escapeXml(text)}</text></svg>`;
