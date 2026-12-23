@@ -4,6 +4,7 @@ on:
   push:
     branches-ignore: [gh-pages]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,10 +17,22 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: mise run setup
       - name: Install the system packages for the Playwright browsers
         if: runner.os == 'Linux'
         run: mise exec -- npx playwright install-deps chromium webkit
       - run: mise run check
+
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    # A newer push replaces a deploy that still waits.
+    concurrency:
+      group: pages
+    uses: ./.github/workflows/deploy.yml
