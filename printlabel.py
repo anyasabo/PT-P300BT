@@ -42,8 +42,8 @@ def _find_emoji_font():
     for cand in _EMOJI_CANDIDATES:
         if os.path.exists(cand):
             try:
-                f = TTFont(cand, lazy=True)
-                cmap = f.getBestCmap()
+                with TTFont(cand, lazy=True) as font:
+                    cmap = font.getBestCmap()
                 if cmap and 0x1F600 in cmap:
                     _emoji_path, _emoji_cmap = cand, cmap
                     return cand, cmap
@@ -255,7 +255,8 @@ class _MixedFont:
             try:
                 from fontTools.ttLib import TTFont
 
-                self._primary_cmap = set(TTFont(primary_path).getBestCmap() or {})
+                with TTFont(primary_path) as primary:
+                    self._primary_cmap = set(primary.getBestCmap() or {})
                 _CMAP_CACHE[key] = self._primary_cmap
             except Exception:
                 self._primary_cmap = None
@@ -1188,10 +1189,9 @@ def process_image(image_path, resize, white_level, target_height):
         )  # Sends image_path to convert_pdf() and returns the output_filename
 
     # Open the image
-    img = Image.open(image_path)
-
     # Convert the image to RGBA to ensure it has an alpha channel
-    img = img.convert("RGBA")
+    with Image.open(image_path) as source:
+        img = source.convert("RGBA")
     img.load()
 
     # Create a new white background image with the same size as the original
