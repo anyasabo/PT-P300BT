@@ -1535,14 +1535,15 @@ class LabelGUI(tk.Tk):
         def worker():
             ser = None
             try:
-                args = self._make_args(no_print=False)
+                args = self._make_args(no_print=self.vars["no_print"].get())
                 self._log(f"=> Connecting to {args.comport} ...")
                 image = printlabel.build_label(args)
                 padded = printlabel.rasterize_label(image, args)
                 data = padded.tobytes()
                 ser = printlabel.open_printer(args.comport)
                 printlabel.do_print_job(ser, args, data)
-                self.after(0, lambda: self.status.set("Print job sent."))
+                done = "Image sent, nothing printed." if args.no_print else "Print job sent."
+                self.after(0, lambda: self.status.set(done))
             except printlabel._LabelError as e:
                 msg = str(e)
                 self.after(0, lambda m=msg: messagebox.showerror(APP_TITLE, m))

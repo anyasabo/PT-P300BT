@@ -33,7 +33,6 @@ export interface LabelArgs {
   no_feed: boolean;
   auto_cut: boolean;
   end_margin: number;
-  raw: boolean;
   nocomp: boolean;
   fill: string;
   stroke_fill: string | null;

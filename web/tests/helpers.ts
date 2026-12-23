@@ -1,11 +1,13 @@
 // Shared by the unit and the browser tests.
 
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { LabelArgs } from '../src/label';
 
 export const REPO_ROOT = resolve(import.meta.dirname, '../..');
 export const FIXTURES = resolve(REPO_ROOT, 'tests/fixtures');
 export const FONT_PATH = resolve(FIXTURES, 'FiraCode-subset.ttf');
+export const STRIP_PATH = resolve(FIXTURES, 'strip.png');
 export const FONT_FAMILY = 'Fira Code';
 
 // The args that printlabel.py gets from its defaults (mirrors ref_raster.py CASES).
@@ -26,7 +28,6 @@ export function baseArgs(over: Partial<LabelArgs> = {}): LabelArgs {
     no_feed: false,
     auto_cut: false,
     end_margin: 0,
-    raw: false,
     nocomp: false,
     fill: 'black',
     stroke_fill: null,
@@ -52,3 +53,6 @@ export function baseArgs(over: Partial<LabelArgs> = {}): LabelArgs {
     ...over,
   };
 }
+
+// The bytes that the Python tools send (tests/test_protocol_golden.py).
+export const GOLDEN = JSON.parse(readFileSync(resolve(FIXTURES, 'protocol.json'), 'utf8'));

@@ -90,7 +90,6 @@ test.describe('page load', () => {
       'no_print',
       'auto_cut',
       'no_feed',
-      'raw',
       'nocomp',
       'tab_width',
     ];

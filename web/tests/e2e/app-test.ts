@@ -2,7 +2,7 @@
 // does not run it as a spec.
 
 import { test as base, expect, type Page } from '@playwright/test';
-import { FONT_PATH } from '../helpers';
+import { FONT_PATH, GOLDEN } from '../helpers';
 
 export { expect };
 
@@ -85,4 +85,83 @@ export function optionValues(page: Page, select: string): Promise<string[]> {
   return page
     .locator(`${select} option`)
     .evaluateAll((options: HTMLOptionElement[]) => options.map((o) => o.value));
+}
+
+declare global {
+  interface Window {
+    mockPrinter: { bytes: number[]; turnOff(): void };
+  }
+}
+
+const PRINTER_SERVICE = '00001101-0000-1000-8000-00805f9b34fb';
+
+// A Bluetooth port with a printer behind it: it answers the status query, tells
+// when a print is complete, and can turn itself off. Call this before a click on
+// Connect.
+export async function installMockPrinter(
+  page: Page,
+  { writeDelayMs = 0 }: { writeDelayMs?: number } = {},
+): Promise<void> {
+  await page.evaluate(
+    ({ ready, completed, service, writeDelayMs }) => {
+      const bytesOf = (hex: string) =>
+        Uint8Array.from(hex.match(/../g) ?? [], (b) => parseInt(b, 16));
+      const mock = { bytes: [] as number[], turnOff: () => {} };
+      window.mockPrinter = mock;
+
+      class MockPort extends EventTarget {
+        connected = false;
+        readable: ReadableStream<Uint8Array> | null = null;
+        writable: WritableStream<Uint8Array> | null = null;
+        getInfo() {
+          return { bluetoothServiceClassId: service };
+        }
+        async open() {
+          let reply: ReadableStreamDefaultController<Uint8Array>;
+          this.readable = new ReadableStream({
+            start(controller) {
+              reply = controller;
+            },
+          });
+          this.writable = new WritableStream({
+            async write(chunk) {
+              if (writeDelayMs) await new Promise((done) => setTimeout(done, writeDelayMs));
+              mock.bytes.push(...chunk);
+              const hex = Array.from(chunk, (b) => b.toString(16).padStart(2, '0')).join('');
+              if (hex === '1b6953') reply.enqueue(bytesOf(ready));
+              if (hex === '1a') reply.enqueue(bytesOf(completed));
+            },
+          });
+          this.connected = true;
+          mock.turnOff = () => {
+            this.connected = false;
+            reply.error(new DOMException('The device has been lost.', 'NetworkError'));
+            this.dispatchEvent(new Event('disconnect', { bubbles: true }));
+          };
+        }
+        async setSignals() {}
+        async close() {
+          this.connected = false;
+        }
+      }
+      const port = new MockPort();
+      Object.assign(navigator.serial, { requestPort: async () => port });
+    },
+    {
+      ready: GOLDEN.print_job.status_ready,
+      completed: GOLDEN.print_job.status_completed,
+      service: PRINTER_SERVICE,
+      writeDelayMs,
+    },
+  );
+}
+
+export async function connect(page: Page): Promise<void> {
+  await page.click('#connect-btn');
+  await expect(page.locator('#port-status')).toHaveText('Connected');
+}
+
+export async function sentBytes(page: Page): Promise<string> {
+  const bytes = await page.evaluate(() => window.mockPrinter.bytes);
+  return Buffer.from(bytes).toString('hex');
 }

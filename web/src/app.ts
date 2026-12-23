@@ -273,7 +273,7 @@ function str(id: string): string {
   return $<ValueElement>(id).value;
 }
 
-function makeArgs(noPrint: boolean): PTLabel.LabelArgs {
+function makeArgs(): PTLabel.LabelArgs {
   const text = str('text');
   const cliText = text ? text.split('\n').join('\\n') : '';
   const fontScale = num('font_scale', Number, 100);
@@ -291,11 +291,10 @@ function makeArgs(noPrint: boolean): PTLabel.LabelArgs {
     x_merge: num('x_merge', Number, 0),
     y_merge: num('y_merge', Number, 12),
     merge_gap: num('merge_gap', Number, 0),
-    no_print: noPrint,
+    no_print: bool('no_print'),
     no_feed: bool('no_feed'),
     auto_cut: bool('auto_cut'),
     end_margin: num('end_margin', Number, 0),
-    raw: bool('raw'),
     nocomp: bool('nocomp'),
     fill: str('fill') || 'black',
     stroke_fill: str('stroke_fill').trim() || null,
@@ -337,7 +336,7 @@ async function runPreview() {
   if (state.busy) return;
   state.busy = true;
   try {
-    const args = makeArgs(true);
+    const args = makeArgs();
     if (!args.text_to_print.length && !args.merge.length) {
       clearPreview();
       setStatus('Type some text to see the preview.');
@@ -557,7 +556,7 @@ async function doPrint() {
   const printBtn = $<HTMLButtonElement>('print-btn');
   printBtn.disabled = true;
   try {
-    const args = makeArgs(false);
+    const args = makeArgs();
     log('=> Building label…');
     const image = await PTLabel.buildLabel(args);
     const padded = PTLabel.rasterizeLabel(image, args);
@@ -570,7 +569,9 @@ async function doPrint() {
       (line) => log(line),
       (bar) => setStatus(`Sending [${bar}]`),
     );
-    setStatus('Print job sent.');
+    setStatus(
+      args.no_print ? 'Image sent. No print is on, so nothing printed.' : 'Print job sent.',
+    );
   } catch (e) {
     log(`ERROR: ${errorMessage(e)}`);
     setStatus(`Error: ${errorMessage(e)}`);
