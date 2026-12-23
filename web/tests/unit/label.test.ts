@@ -115,6 +115,34 @@ describe('buildLabel', () => {
     expect(img.width).toBeGreaterThanOrEqual(Math.round(30.0 / L.MM_PER_DOT));
   });
 
+  // Each of these stopped the browser tab: no font size gives the printable height.
+  test.each([
+    ['a zero-width space', { text_to_print: ['\u200b'] }],
+    ['lines of zero-width spaces', { text_to_print: ['\u200b\\n\u200b'] }],
+    ['a negative line spacing', { text_to_print: ['A\\nB'], line_spacing: -1 }],
+    ['a line spacing of zero', { text_to_print: ['A\\nB'], line_spacing: 0 }],
+    ['a huge line spacing', { text_to_print: ['A\\nB'], line_spacing: 1e7 }],
+    ['a line spacing that is not a number', { text_to_print: ['A\\nB'], line_spacing: NaN }],
+  ])('%s gives an error and does not hang', async (_name, over) => {
+    await expect(L.buildLabel(baseArgs(over))).rejects.toThrow(/line spacing|visible/i);
+  });
+
+  test.each(['.', '-', '_'])('the flat text %s still fits', async (text) => {
+    const img = await L.buildLabel(baseArgs({ text_to_print: [text] }));
+    expect(img.height).toBe(88);
+  });
+
+  test('does not change its args', async () => {
+    const args = Object.freeze(baseArgs({ text_to_print: ['Line1\\nLine2'] }));
+    await expect(L.buildLabel(args)).resolves.toBeDefined();
+  });
+
+  test('a fixed width with no text and no image is an empty label', async () => {
+    await expect(L.buildLabel(baseArgs({ text_to_print: [], fixed_width: 30 }))).rejects.toThrow(
+      'Null image generated.',
+    );
+  });
+
   test('empty text throws', async () => {
     await expect(L.buildLabel(baseArgs({ text_to_print: [''] }))).rejects.toThrow(
       'Null image generated.',

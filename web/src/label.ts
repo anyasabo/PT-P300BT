@@ -71,6 +71,10 @@ interface BBoxOptions {
 export const MM_PER_DOT = 0.149;
 export const HEIGHT_OF_THE_TAPE = 86;
 export const HEIGHT_OF_THE_IMAGE = 88;
+// The auto-fit stops here. A full stop needs 344 to be as high as the printable
+// area, and text with no ink, for example a zero-width space, never gets there.
+const MAX_FONT_SIZE = 1000;
+const MAX_LINE_SPACING = 10;
 const UNIFORM_SAMPLE = 'Agiy';
 const EMOJI_FONT_STACK =
   '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Twemoji Mozilla",sans-serif';
@@ -322,12 +326,12 @@ function svgRender(
     const baseline = pad + size;
     const stroke =
       strokeWidth > 0 && strokeFill
-        ? ` stroke="${strokeFill}" stroke-width="${strokeWidth * 2}" stroke-linejoin="round"`
+        ? ` stroke="${_escapeXml(strokeFill)}" stroke-width="${strokeWidth * 2}" stroke-linejoin="round"`
         : '';
     const svg =
       `<svg xmlns="${_SVG_NS}" width="${w}" height="${h}">` +
-      `<text x="${pad}" y="${baseline}" font-family="${_cssFamily(family)}" font-size="${size}" ` +
-      `fill="${fill}"${stroke} style="font-feature-settings:'${feature}' 1">` +
+      `<text x="${pad}" y="${baseline}" font-family="${_escapeXml(_cssFamily(family))}" font-size="${size}" ` +
+      `fill="${_escapeXml(fill)}"${stroke} style="font-feature-settings:'${feature}' 1">` +
       `${_escapeXml(text)}</text></svg>`;
     const img = new Image();
     const blob = new Blob([svg], { type: 'image/svg+xml' });
@@ -991,6 +995,10 @@ export async function processImage(
 // ---------------------------------------------------------------------------
 // build_label
 // ---------------------------------------------------------------------------
+function checkFontSize(size: number): void {
+  if (size > MAX_FONT_SIZE) throw new Error('The text has no visible characters.');
+}
+
 export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
   const tapeMm = Math.max(3.5, Math.min(12.0, Number(args.tape_width) || 12.0));
   const heightOfPrintable = Math.round((64.0 * tapeMm) / 12.0);
@@ -1016,6 +1024,12 @@ export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
   const tabW = Math.max(1, parseInt(String(args.tab_width), 10) || 8);
   if (text.includes('\t')) text = expandTabs(text, tabW);
 
+  // The auto-fit can decrease the spacing. Do not change the args of the caller.
+  let lineSpacing = args.line_spacing;
+  if (!(lineSpacing > 0 && lineSpacing <= MAX_LINE_SPACING)) {
+    throw new Error(`The line spacing must be more than 0 and not more than ${MAX_LINE_SPACING}.`);
+  }
+
   let fontSize = 0;
   let fontHeight = 0;
   let font = makeFont(fontSize); // always replaced before it is read
@@ -1031,7 +1045,7 @@ export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
       if (args.fixed_font_size) {
         fontSize = args.fixed_font_size;
         font = makeFont(fontSize);
-        const d = calculateMultilineDimensions(textLines, font, args.line_spacing);
+        const d = calculateMultilineDimensions(textLines, font, lineSpacing);
         fontWidth = d.width;
         fontHeight = d.height;
         lineHeights = d.lineHeights;
@@ -1040,15 +1054,15 @@ export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
         while (fontHeight !== heightOfPrintable) {
           if (fontHeight > heightOfPrintable) {
             if (textLines.length > 1) {
-              const minSpacing = args.line_spacing * 0.9;
+              const minSpacing = lineSpacing * 0.9;
               const step = 0.01;
-              let newSpacing = args.line_spacing;
+              let newSpacing = lineSpacing;
               let foundFit = false;
               while (newSpacing > minSpacing) {
                 newSpacing -= step;
                 const d2 = calculateMultilineDimensions(textLines, font, newSpacing);
                 if (d2.height === heightOfPrintable) {
-                  args.line_spacing = newSpacing;
+                  lineSpacing = newSpacing;
                   fontWidth = d2.width;
                   fontHeight = d2.height;
                   foundFit = true;
@@ -1061,9 +1075,10 @@ export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
             stop = true;
           } else {
             fontSize += 1;
+            checkFontSize(fontSize);
           }
           font = makeFont(fontSize);
-          const d = calculateMultilineDimensions(textLines, font, args.line_spacing);
+          const d = calculateMultilineDimensions(textLines, font, lineSpacing);
           fontWidth = d.width;
           fontHeight = d.height;
           lineHeights = d.lineHeights;
@@ -1074,7 +1089,7 @@ export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
         font = makeFont(fontSize);
         if (emojiMode === 'line') font.setEmojiLineHeight(lineHeights[0] ?? 0);
         else font.setEmojiBand(printBorder);
-        const d = calculateMultilineDimensions(textLines, font, args.line_spacing);
+        const d = calculateMultilineDimensions(textLines, font, lineSpacing);
         fontWidth = d.width;
         fontHeight = d.height;
         lineHeights = d.lineHeights;
@@ -1083,10 +1098,10 @@ export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
       if (args.font_scale) {
         const scaled = Math.round(fontSize * (args.font_scale / 100.0));
         font = makeFont(scaled);
-        let d = calculateMultilineDimensions(textLines, font, args.line_spacing);
+        let d = calculateMultilineDimensions(textLines, font, lineSpacing);
         if (emojiMode === 'line') font.setEmojiLineHeight(d.lineHeights[0] ?? 0);
         else font.setEmojiBand(printBorder);
-        d = calculateMultilineDimensions(textLines, font, args.line_spacing);
+        d = calculateMultilineDimensions(textLines, font, lineSpacing);
         fontWidth = d.width;
         fontHeight = d.height;
         lineHeights = d.lineHeights;
@@ -1135,7 +1150,7 @@ export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
         fill: args.fill,
         strokeWidth: args.stroke_width,
         strokeFill: args.stroke_fill,
-        lineSpacing: args.line_spacing,
+        lineSpacing: lineSpacing,
         centerText: args.center_text,
         imageWidth: image.width,
       });
@@ -1159,7 +1174,10 @@ export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
           if (fontHeight > heightOfPrintable) {
             fontSize -= 1;
             stop = true;
-          } else fontSize += 1;
+          } else {
+            fontSize += 1;
+            checkFontSize(fontSize);
+          }
           font = makeFont(fontSize);
           const b = font.getbbox(text, { anchor: 'lt', whole: true });
           fontWidth = b[2];
@@ -1251,6 +1269,8 @@ export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
     }
   }
 
+  if (image.width === 0) throw new Error('Null image generated.');
+
   // Fixed width padding.
   if (args.fixed_width) {
     const targetWidthDots = Math.round(args.fixed_width / MM_PER_DOT);
@@ -1269,9 +1289,6 @@ export async function buildLabel(args: LabelArgs): Promise<HTMLCanvasElement> {
     drawRulers(ctx, image, printBorder);
   }
 
-  if (image.width === 0 || image.height === 0) {
-    throw new Error('Null image generated.');
-  }
   return image;
 }
 

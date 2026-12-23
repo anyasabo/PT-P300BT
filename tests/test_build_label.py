@@ -62,3 +62,28 @@ def test_rasterize_gives_128_dot_lines():
     raster = printlabel.rasterize_label(image, args)
     assert raster.width == 128
     assert raster.height == image.width
+
+
+@pytest.mark.parametrize("text", ["\u200b", "\u200b\\n\u200b"])
+def test_text_with_no_ink_gives_an_error(text):
+    with pytest.raises(printlabel._LabelError, match="visible"):
+        printlabel.build_label(label_args(text))
+
+
+@pytest.mark.parametrize("spacing", [-1.0, 0.0, 1e7, float("nan")])
+def test_line_spacing_out_of_range_gives_an_error(spacing):
+    args = label_args("A\\nB")
+    args.line_spacing = spacing
+    with pytest.raises(printlabel._LabelError, match="line spacing"):
+        printlabel.build_label(args)
+
+
+@pytest.mark.parametrize("text", [".", "-", "_"])
+def test_flat_text_still_fits(text):
+    assert printlabel.build_label(label_args(text)).height == 88
+
+
+def test_a_label_over_the_printer_limit_gives_an_error():
+    args = label_args("W" * 100)
+    with pytest.raises(printlabel._LabelError, match="Print length exceeding"):
+        printlabel.rasterize_label(printlabel.build_label(args), args)

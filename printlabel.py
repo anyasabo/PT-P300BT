@@ -1481,6 +1481,12 @@ def open_printer(comport):
     return serial.Serial(comport, timeout=10, write_timeout=10)
 
 
+# The auto-fit stops here. A full stop needs 344 to be as high as the printable area,
+# and text with no ink, for example a zero-width space, never gets there.
+MAX_FONT_SIZE = 1000
+MAX_LINE_SPACING = 10
+
+
 class _LabelError(Exception):
     """Raised in place of p.error()/sys.exit() when using the API."""
 
@@ -1525,6 +1531,12 @@ def build_label(args):
         height_of_the_image = 88  # px (can be any value >= height_of_the_tape, but height_of_the_tape + 2 border lines is good)
 
         # Compute max TT font size to remain within height_of_the_printable_area
+        # The auto-fit can decrease the spacing. Do not change the args of the caller.
+        line_spacing = args.line_spacing
+        if not 0 < line_spacing <= MAX_LINE_SPACING:
+            raise _LabelError(
+                f"The line spacing must be more than 0 and not more than {MAX_LINE_SPACING}."
+            )
         font_size = 0
         font_height = 0
         font: Any = None
@@ -1553,7 +1565,7 @@ def build_label(args):
                     font_size = args.fixed_font_size
                     font = _load_text_font(args.fontname, font_size, emoji_mode, uniform, mono)
                     font_width, font_height, line_heights = calculate_multiline_dimensions(
-                        text_lines, font, args.line_spacing
+                        text_lines, font, line_spacing
                     )
                     if font_height > height_of_the_printable_area:
                         print(
@@ -1565,11 +1577,9 @@ def build_label(args):
                         if font_height > height_of_the_printable_area:
                             # Try to slightly decrease line_spacing
                             if len(text_lines) > 1:
-                                min_spacing = (
-                                    args.line_spacing * 0.9
-                                )  # Don't go below this multiplier
+                                min_spacing = line_spacing * 0.9  # Don't go below this multiplier
                                 spacing_step = 0.01
-                                new_spacing = args.line_spacing
+                                new_spacing = line_spacing
                                 found_fit = False
                                 while new_spacing > min_spacing:
                                     new_spacing -= spacing_step
@@ -1578,7 +1588,7 @@ def build_label(args):
                                     )
                                     if font_height2 == height_of_the_printable_area:
                                         # Found a fit, update spacing and dimensions
-                                        args.line_spacing = new_spacing
+                                        line_spacing = new_spacing
                                         print(
                                             f"Line spacing has been slightly decreased "
                                             f"to fit the printable area. Used value: {new_spacing:.2f}."
@@ -1593,6 +1603,8 @@ def build_label(args):
                             stop = True
                         else:
                             font_size += 1
+                            if font_size > MAX_FONT_SIZE:
+                                raise _LabelError("The text has no visible characters.")
                         try:
                             font = _load_text_font(
                                 args.fontname, font_size, emoji_mode, uniform, mono
@@ -1601,7 +1613,7 @@ def build_label(args):
                             raise _LabelError(f'Cannot load font "{args.fontname}" - {e}') from e
                         # Calculate dimensions for multiline text
                         font_width, font_height, line_heights = calculate_multiline_dimensions(
-                            text_lines, font, args.line_spacing
+                            text_lines, font, line_spacing
                         )
 
                         if stop:
@@ -1625,7 +1637,7 @@ def build_label(args):
                     else:
                         font.set_emoji_band(print_border)
                     font_width, font_height, line_heights = calculate_multiline_dimensions(
-                        text_lines, font, args.line_spacing
+                        text_lines, font, line_spacing
                     )
 
                 y_position = print_border
@@ -1640,14 +1652,14 @@ def build_label(args):
                     # Recalculate dimensions with the scaled font to get the
                     # scaled line height, then size the emoji for it.
                     font_width, font_height, line_heights = calculate_multiline_dimensions(
-                        text_lines, font, args.line_spacing
+                        text_lines, font, line_spacing
                     )
                     if emoji_mode == "line":
                         font.set_emoji_line_height(line_heights[0])
                     else:
                         font.set_emoji_band(print_border)
                     font_width, font_height, line_heights = calculate_multiline_dimensions(
-                        text_lines, font, args.line_spacing
+                        text_lines, font, line_spacing
                     )
 
                     # Vertically center text
@@ -1696,7 +1708,7 @@ def build_label(args):
                         args.fill,
                         args.stroke_width,
                         args.stroke_fill,
-                        args.line_spacing,
+                        line_spacing,
                         args.center_text,
                         image.width,
                     )
@@ -1737,6 +1749,8 @@ def build_label(args):
                             stop = True
                         else:
                             font_size += 1
+                            if font_size > MAX_FONT_SIZE:
+                                raise _LabelError("The text has no visible characters.")
                         try:
                             font = _load_text_font(
                                 args.fontname, font_size, emoji_mode, uniform, mono
