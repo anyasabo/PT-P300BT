@@ -1,7 +1,7 @@
 # TODO
 
 **Date:** 2026-10-31.
-**Branch:** `tooling` of `anyasabo/PT-P300BT`.
+**Branch:** `main` of `anyasabo/PT-P300BT`. The web GUI work is in [docs/web-roadmap.md](docs/web-roadmap.md).
 
 The items are in priority order. Each item is complete: you do not need to read the other items first.
 
@@ -10,31 +10,30 @@ The items are in priority order. Each item is complete: you do not need to read 
 - This fork has a Python tool (`printlabel.py`, `ptgui.py`) and a web GUI (`web/src/`) for the Brother PT-P300BT label printer.
 - The web GUI is a port of the Python tool. If you change the layout or the protocol, change both.
 - Run `mise install && mise run setup` once. Run `mise run check` before each push. Refer to [CONTRIBUTING.md](CONTRIBUTING.md).
-- The site is at https://anyasabo.github.io/PT-P300BT/. A push to `tooling` publishes it immediately. CI does not stop the deploy (item 3).
-- `main` still has the upstream code. Do not push to `main`.
+- The site is at https://anyasabo.github.io/PT-P300BT/. A push to `main` publishes it immediately. CI does not stop the deploy (item 3).
+- Do not use pull requests. Push to `main`.
 - Do not open upstream issues or pull requests.
 - Write documents and commit messages in Simplified Technical English.
 - Printed labels have 64 dots of print height: rows 12 to 75 of an 88-row image.
 
 ## Summary
 
-| # | Item | Size | Needs |
-| --- | --- | --- | --- |
-| 1 | Test the live site on the printer | Small | Printer |
-| 2 | Make the No print checkbox operate | Small | None |
-| 3 | Deploy only after CI passes | Small | None |
-| 4 | Give feedback when PRINT does nothing | Small | None |
-| 5 | Stop long labels in Python | Small | None |
-| 6 | Measure the dot size | Small | Printer |
-| 7 | Find ligatures in monospaced fonts | Medium | None |
-| 8 | Keep the loaded font in ligature mode | Medium | None |
-| 9 | Fix the small web bugs | Small | None |
-| 10 | Test the release and CodeQL workflows | Small | A tag |
-| 11 | Add Python test coverage | Medium | None |
-| 12 | Remove the ctypes warning | Small | None |
-| 13 | Resolve the two parity differences | Medium | Linux |
-| 14 | Decide how `main` gets this work | Small | Decision by the user |
-| 15 | Split the work into upstream pull requests | Large | Decision by the user |
+| #   | Item                                  | Size   | Needs   |
+| --- | ------------------------------------- | ------ | ------- |
+| 1   | Test the live site on the printer     | Small  | Printer |
+| 2   | Make the No print checkbox operate    | Small  | None    |
+| 3   | Deploy only after CI passes           | Small  | None    |
+| 4   | Give feedback when PRINT does nothing | Small  | None    |
+| 5   | Stop long labels in Python            | Small  | None    |
+| 6   | Measure the dot size                  | Small  | Printer |
+| 7   | Find ligatures in monospaced fonts    | Medium | None    |
+| 8   | Keep the loaded font in ligature mode | Medium | None    |
+| 9   | Fix the small web bugs                | Small  | None    |
+| 10  | Test the release and CodeQL workflows | Small  | A tag   |
+| 11  | Add Python test coverage              | Medium | None    |
+| 12  | Remove the ctypes warning             | Small  | None    |
+| 13  | Resolve the two parity differences    | Medium | Linux   |
+| 14  | Remove the `tooling` branch           | Small  | None    |
 
 ## 1. Test the live site on the printer
 
@@ -75,7 +74,7 @@ The items are in priority order. Each item is complete: you do not need to read 
 
 1. Change the trigger of `deploy.yml` to `workflow_call`.
 2. In `ci.yml`, add a `deploy` job with `needs: check`, `uses: ./.github/workflows/deploy.yml`, and `permissions` of `pages: write` and `id-token: write`.
-3. Run the job only for a push to `main` or `tooling`.
+3. Run the job only for a push to `main`.
 
 **Do not use** `workflow_run`. It reads the workflow file from the default branch, and `main` does not have this file.
 
@@ -187,26 +186,16 @@ Do not add tests for the Tk windows. To test logic in `ptgui.py`, move it out of
 
 **Done when:** the cases are in the normal list, or a comment gives the cause and the reason to keep the difference.
 
-## 14. Decide how `main` gets this work
+## 14. Remove the `tooling` branch
 
-**Decision for the user:** merge `tooling` into `main`, or make `tooling` the default branch.
+`main` has all the work of `tooling` since 2026-12-23.
 
-**After the decision:** remove `tooling` from the deploy branches and from the `github-pages` environment, and update `CONTRIBUTING.md` and this file.
+**Change:** remove `tooling` from the deploy branches and from the `github-pages` environment. Update `CONTRIBUTING.md`. Then remove the branch.
 
-**Risk:** a merge to `main` makes later upstream merges harder, because all files are reformatted.
-
-## 15. Split the work into upstream pull requests
-
-**Do not start** before the user tells you to.
-
-**Suggested order, from small to large:**
-
-1. macOS connection: the retry, the log and the document. `macos-web-serial` has these changes.
-2. Font list and Style list.
-3. Fixes for the emoji print area, round letters and the length limit.
-4. Tool changes. Ask upstream first, because the TypeScript and format changes touch nearly all files.
+**Done when:** a push to `main` deploys the site, and no file refers to `tooling`.
 
 ## Rejected
 
 - **Automatic split of long labels:** the user decided against it. The length check stops bad prints, and a split by hand is fast. Also, flag pairs and the gaps between pairs use the same spaces, and several jobs waste about 2.6 cm of tape each.
 - **Local Python bridge for printing:** it cannot operate from GitHub Pages.
+- **Upstream pull requests:** upstream has no commit since 2026-09-16, and this fork has a different structure.
