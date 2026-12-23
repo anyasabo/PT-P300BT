@@ -151,6 +151,7 @@ test.describe('connect', () => {
     await page.evaluate((serviceClassId) => {
       Object.assign(navigator.serial, {
         requestPort: async () => ({
+          connected: true,
           getInfo: () => ({ bluetoothServiceClassId: serviceClassId }),
           open: () =>
             new Promise((_, reject) => {
@@ -169,6 +170,11 @@ test.describe('connect', () => {
     await expect(log).toContainText('direct Bluetooth');
     await expect(log).toContainText('Connection failed');
     await expect(log).toContainText('NetworkError, after ');
+    // The page cannot see the cause, so the message gives both: the printer is
+    // off, or the browser holds an old connection.
+    await expect(log).toContainText('Check that the printer is on');
+    await expect(log).toContainText('quit the browser fully');
+    await expect(log).toContainText('port.connected is true');
     await expect(page.locator('#connect-btn')).toBeEnabled();
   });
 

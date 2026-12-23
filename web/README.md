@@ -58,6 +58,14 @@ On macOS, choose the entry **without** `cu.` in the chooser. The `cu.` port does
 not reach the printer. The first Bluetooth attempt can take 10 s and fail. The
 page then retries by itself, and the retry connects while the link is up.
 
+Pair the printer in the macOS Bluetooth settings. You do not need to click
+**Connect** there, because Chrome opens the connection.
+
+If the printer is on and all attempts fail, quit Chrome fully (Cmd+Q) and open
+it again. Chrome 159 on macOS can keep an old connection after a disconnect, and
+each new attempt then fails. A restart of the printer or of Bluetooth does not
+help.
+
 ## Tests
 
 Refer to [CONTRIBUTING.md](../CONTRIBUTING.md).
