@@ -385,9 +385,13 @@ export function unpackStatus(bytes: Uint8Array) {
 
 export type PrinterStatus = ReturnType<typeof unpackStatus>;
 
+// A late reply can mix with the next one. The bytes then have no magic at the start.
+const hasMagic = (stat: PrinterStatus): boolean =>
+  bytesEqual(stat.magic, new Uint8Array([0x80, 0x20, 0x42, 0x30]));
+
 export function printStatusLines(stat: PrinterStatus, verbose = false): string[] {
   const lines: string[] = [];
-  if (!bytesEqual(stat.magic, new Uint8Array([0x80, 0x20, 0x42, 0x30]))) {
+  if (!hasMagic(stat)) {
     throw new Error('Invalid magic');
   }
   lines.push(`Model: ${describeCode(stat.model, MODELS)}`);
@@ -479,6 +483,21 @@ export interface PrintTransport {
   resetInputBuffer(): Promise<void>;
 }
 
+const WRITE_TIMEOUT_MS = 10000; // The same as write_timeout in labelmaker.py.
+const CLOSE_TIMEOUT_MS = 3000;
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const LOST_MESSAGE = 'The printer disconnected. It turns itself off when idle.';
 
 export class SerialTransport implements PrintTransport {
@@ -490,12 +509,19 @@ export class SerialTransport implements PrintTransport {
   onLost: () => void = () => {};
   _pumping = false;
   _lost = false;
+  /** Rejects at a loss, because a write can then wait and never end. */
+  _whenLost: Promise<never>;
+  _rejectWhenLost: (error: Error) => void = () => {};
 
   constructor(port: SerialPort) {
     this.port = port;
     this.reader = null;
     this.writer = null;
     this._readBuffer = new Uint8Array(0);
+    this._whenLost = new Promise((_, reject) => {
+      this._rejectWhenLost = reject;
+    });
+    this._whenLost.catch(() => {}); // A loss without a write is not an error here.
   }
 
   static isSupported(): boolean {
@@ -537,7 +563,10 @@ export class SerialTransport implements PrintTransport {
         onRetry(attempt);
       }
     }
-    if (!this.port.writable) throw new Error('Port is not writable');
+    if (!this.port.writable) {
+      await this.close();
+      throw new Error('Port is not writable');
+    }
     this.writer = this.port.writable.getWriter();
     // pyserial asserts DTR/RTS when opening a port; Web Serial does not.
     // Many Bluetooth SPP devices (the PT-P300BT included) stay silent
@@ -550,11 +579,16 @@ export class SerialTransport implements PrintTransport {
     }
     this.port.addEventListener?.('disconnect', this._handleLost);
     this._startReadPump();
+    if (this._lost) {
+      await this.close();
+      throw new Error(LOST_MESSAGE);
+    }
   }
 
   _handleLost = (): void => {
     if (this._lost || !this._pumping) return;
     this._lost = true;
+    this._rejectWhenLost(new Error(LOST_MESSAGE));
     this.onLost();
   };
 
@@ -595,7 +629,11 @@ export class SerialTransport implements PrintTransport {
   async write(bytes: Uint8Array): Promise<void> {
     if (this._lost) throw new Error(LOST_MESSAGE);
     if (!this.writer) throw new Error('Port not open');
-    await this.writer.write(bytes);
+    await withTimeout(
+      Promise.race([this.writer.write(bytes), this._whenLost]),
+      WRITE_TIMEOUT_MS,
+      'The printer does not accept data.',
+    );
   }
 
   async read(n: number, timeoutMs = 10000): Promise<Uint8Array> {
@@ -631,7 +669,7 @@ export class SerialTransport implements PrintTransport {
       }
     } catch (_e) {}
     try {
-      await this.port.close();
+      await withTimeout(this.port.close(), CLOSE_TIMEOUT_MS, 'The port did not close.');
     } catch (_e) {}
   }
 }
@@ -672,8 +710,8 @@ export async function waitUntilReady(transport: PrintTransport, timeoutMs = 1500
     await transport.resetInputBuffer();
     await transport.write(serializeControl('get_status'));
     const resp = await transport.read(32, 1000);
-    if (resp.length === 32) {
-      const status = unpackStatus(resp);
+    const status = resp.length === 32 ? unpackStatus(resp) : null;
+    if (status && hasMagic(status)) {
       if (status.err) {
         throw new Error(`Printer reported an error: ${describeFlag(status.err, ERR_FLAGS)}`);
       }
@@ -708,8 +746,9 @@ export async function doPrintJob(
     await transport.resetInputBuffer();
     await transport.write(serializeControl('get_status'));
     const resp = await transport.read(32, 1000);
-    if (resp.length === 32) {
-      status = unpackStatus(resp);
+    const reply = resp.length === 32 ? unpackStatus(resp) : null;
+    if (reply && hasMagic(reply)) {
+      status = reply;
       break;
     }
     onLog(`   ...no status yet (attempt ${attempt}/6, got ${resp.length} bytes); retrying...`);
@@ -748,8 +787,13 @@ export async function doPrintJob(
   onLog('=> Image data was sent successfully. Printing will begin soon.');
 
   if (!args.no_print) {
-    await transport.write(serializeControl('print'));
-    await waitForPrintCompletion(transport, 60, onLog);
+    try {
+      await transport.write(serializeControl('print'));
+      await waitForPrintCompletion(transport, 60, onLog);
+    } catch (e) {
+      const text = `${errorMessage(e)} Look at the tape before you print again: the label can be on it.`;
+      throw new Error(text, { cause: e });
+    }
   }
   onLog('=> All done.');
 }

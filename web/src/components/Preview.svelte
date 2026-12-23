@@ -48,7 +48,7 @@
   }
 
   $effect(() => {
-    sheet = designer.preview && makeSheet(designer.preview.labels);
+    sheet = designer.preview && makeSheet(designer.preview);
   });
 
   // The canvas has one pixel for each dot. CSS does the zoom.

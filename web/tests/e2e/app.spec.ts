@@ -94,7 +94,7 @@ test.describe('font list', () => {
     expect(await optionValues(page, '#fontname')).toEqual(['Arial', 'Zed 3D']);
     await expect(page.locator('#fontname')).toHaveValue('Arial');
     await expect(page.locator('#fontstyle')).toHaveValue('ArialMT');
-    expect(await optionValues(page, '#ligatures')).toContain('ss02');
+    await expect.poll(() => optionValues(page, '#ligatures')).toContain('ss02');
     await page.selectOption('#fontname', 'Zed 3D');
     await expect(page.locator('#fontstyle')).toBeHidden();
   });
@@ -107,6 +107,50 @@ test.describe('font list', () => {
     ]);
     await page.dispatchEvent('#fontname', 'mousedown');
     await expect(page.locator('#fontname option')).toHaveCount(2);
+  });
+
+  test('if the permission is denied, the second click opens the common fonts', async ({ page }) => {
+    await page.evaluate(() => {
+      const queryLocalFonts = () => Promise.reject(new DOMException('denied', 'NotAllowedError'));
+      Object.assign(window, { queryLocalFonts });
+    });
+    const click = () =>
+      page
+        .locator('#fontname')
+        .evaluate((select) =>
+          select.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })),
+        );
+    expect(await click()).toBe(false);
+    await expect(page.locator('#font-status')).toContainText('The font list failed');
+    expect(await click()).toBe(true);
+  });
+
+  test('a reload keeps the font feature', async ({ page }) => {
+    await stubLocalFonts(page, [{ family: 'Arial', style: 'Regular', postscriptName: 'ArialMT' }]);
+    await page.click('#font-list-btn');
+    await expect.poll(() => optionValues(page, '#ligatures')).toContain('ss02');
+    await page.selectOption('#ligatures', 'ss02');
+    await openApp(page);
+    await expect(page.locator('#font-status')).toContainText('Click the font list');
+    await expect(page.locator('#ligatures')).toHaveValue('ss02');
+  });
+
+  test('a second font file with the same name changes the preview', async ({ page }) => {
+    await loadFixtureFont(page);
+    await setText(page, '0');
+    // The same font with a different outline scale: unitsPerEm is at byte 18 of `head`.
+    const file = readFileSync(FONT_PATH);
+    const record = file.indexOf('head');
+    const at = file.readUInt32BE(record + 8) + 18;
+    const units = file.readUInt16BE(at);
+    file.writeUInt16BE(units * 2, at);
+    await previewChange(page, () =>
+      page.setInputFiles('#font-upload', {
+        name: 'FiraCode-subset.ttf',
+        mimeType: 'font/ttf',
+        buffer: file,
+      }),
+    );
   });
 
   test('Load font file adds the font and the preview uses it', async ({ page }) => {
@@ -520,3 +564,12 @@ for (const width of [320, 390]) {
     expect(scrollWidth).toBe(clientWidth);
   });
 }
+
+test('without live preview, an old problem goes away with a change', async ({ page }) => {
+  await setText(page, 'W'.repeat(300));
+  await expect(page.locator('#label-problem')).toContainText('too long');
+  await page.uncheck('#auto_preview');
+  await page.fill('#text', 'a');
+  await expect(page.locator('#label-info')).toContainText('This preview is old');
+  await expect(page.locator('#label-problem')).toBeHidden();
+});

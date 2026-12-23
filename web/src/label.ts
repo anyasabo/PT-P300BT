@@ -218,7 +218,9 @@ async function addImages(
   for (const src of args.merge.toReversed()) {
     const picture = await processImage(src, args.resize, args.white_level, printableHeight);
     if (!picture) {
-      throw new Error(`The image is empty: all of it is lighter than the white level. ${src}`);
+      throw new Error(
+        `This image has nothing to print: ${src}. It needs a part of more than 1 dot that is darker than the white level.`,
+      );
     }
     const right = picture.width + (label ? args.merge_gap : 0);
     const joined = newCanvas(right + (label?.width ?? 0), HEIGHT_OF_THE_IMAGE, '#fff');

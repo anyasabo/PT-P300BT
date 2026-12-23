@@ -90,12 +90,21 @@ export async function loadFontFile(file: File): Promise<string> {
   return family;
 }
 
-/** The OpenType features of a font. Without its file, only features that change a width. */
-export async function fontFeatures(family: string, style?: FontStyle): Promise<string[]> {
+/**
+ * The OpenType features of a font. Without its file, the page finds only the
+ * features that change a width, and `isComplete` is false.
+ */
+export async function fontFeatures(
+  family: string,
+  style?: FontStyle,
+): Promise<{ features: string[]; isComplete: boolean }> {
   let tags = loadedFeatures.get(family) ?? null;
   if (style) {
     const file = await style.blob().catch(() => null);
     tags = file && featureTags(await file.arrayBuffer());
   }
-  return tags ?? probeLigatureFeatures(style?.postscriptName ?? family);
+  return {
+    features: tags ?? probeLigatureFeatures(style?.postscriptName ?? family),
+    isComplete: tags !== null,
+  };
 }

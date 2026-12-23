@@ -5,10 +5,13 @@
   let { designer }: { designer: Designer } = $props();
   let fileInput: HTMLInputElement;
 
+  let asked = false;
+
   // The browser asks for the font permission only after a click. The first click
-  // on the closed list asks for it, and the list then opens with all fonts.
+  // on the closed list asks for it. The next click opens the list, also after a denial.
   function askForFonts(event: MouseEvent) {
-    if (designer.installedFonts || !canListFonts()) return;
+    if (asked || designer.installedFonts || !canListFonts()) return;
+    asked = true;
     event.preventDefault();
     void designer.listFonts();
   }

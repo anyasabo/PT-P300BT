@@ -51,7 +51,7 @@
   <p>
     Open <strong>Images</strong> and click <strong>Add images…</strong>. The images print to the left
     of the text, on the same label. To get one label for each image, turn on “Print each image as its
-    own label”. An image that is 64 dots high prints dot for dot. Other images change to that height.
+    own label”. The page removes a light border and changes the image to the height of the tape. An image that is 64 dots high and has no light border prints dot for dot.
   </p>
   <h4>The label is too long.</h4>
   <p>

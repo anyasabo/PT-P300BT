@@ -242,3 +242,97 @@ describe('protocol.json (same file as tests/test_protocol_golden.py)', () => {
     expect(hex(concat(parts))).toBe(golden.configure.auto_cut_chain_margin);
   });
 });
+
+describe('waitUntilReady', () => {
+  // Gives one reply for each status query, in parts of any size.
+  function fakePrinter(replies: Uint8Array[]) {
+    let queries = 0;
+    const transport: P.PrintTransport = {
+      write: async () => {},
+      resetInputBuffer: async () => {},
+      read: async () => replies[Math.min(queries++, replies.length - 1)] ?? new Uint8Array(0),
+    };
+    return { transport, queries: () => queries };
+  }
+  const ready = mkStatus(0);
+  const busy = mkStatus(0);
+  busy[19] = 1;
+  const failed = mkStatus(0);
+  failed[8] = 0x01;
+
+  test('waits while the printer is busy or silent', async () => {
+    const printer = fakePrinter([busy, new Uint8Array(0), ready]);
+    await P.waitUntilReady(printer.transport);
+    expect(printer.queries()).toBe(3);
+  });
+
+  test('ignores a reply that is a mix of two messages', async () => {
+    const mixed = concat([failed.subarray(20), ready.subarray(0, 20)]);
+    mixed[8] = 0xff;
+    const printer = fakePrinter([mixed, ready]);
+    await P.waitUntilReady(printer.transport);
+    expect(printer.queries()).toBe(2);
+  });
+
+  test('stops on a printer error, and after the time limit', async () => {
+    await expect(P.waitUntilReady(fakePrinter([failed]).transport)).rejects.toThrow('error');
+    await expect(P.waitUntilReady(fakePrinter([busy]).transport, 50)).rejects.toThrow('not ready');
+  });
+});
+
+describe('SerialTransport', () => {
+  // The parts of a SerialPort that the transport uses.
+  class FakePort extends EventTarget {
+    readable: ReadableStream<Uint8Array> | null = null;
+    writable: WritableStream<Uint8Array> | null = null;
+    closed = false;
+    replies!: ReadableStreamDefaultController<Uint8Array>;
+    onSignals = () => {};
+    getInfo = () => ({});
+    newReadable() {
+      this.readable = new ReadableStream({
+        start: (controller) => {
+          this.replies = controller;
+        },
+      });
+    }
+    async open() {
+      this.newReadable();
+      this.writable = new WritableStream();
+    }
+    async setSignals() {
+      this.onSignals();
+    }
+    async close() {
+      this.closed = true;
+    }
+  }
+  const makeTransport = (port: FakePort) => new P.SerialTransport(port as unknown as SerialPort);
+
+  test('a loss during open is an error, and the port closes', async () => {
+    const port = new FakePort();
+    port.onSignals = () => {
+      port.readable = null;
+      throw new DOMException('lost', 'NetworkError');
+    };
+    await expect(makeTransport(port).open()).rejects.toThrow(P.LOST_MESSAGE);
+    expect(port.closed).toBe(true);
+  });
+
+  test('a framing error does not stop the connection', async () => {
+    const port = new FakePort();
+    const transport = makeTransport(port);
+    let lost = false;
+    transport.onLost = () => {
+      lost = true;
+    };
+    await transport.open();
+    const old = port.replies;
+    port.newReadable();
+    old.error(new DOMException('framing', 'FramingError'));
+    port.replies.enqueue(new Uint8Array([7]));
+    expect([...(await transport.read(1, 1000))]).toEqual([7]);
+    expect(lost).toBe(false);
+    await transport.close();
+  });
+});

@@ -44,12 +44,6 @@ interface Message {
   help?: boolean;
 }
 
-interface Preview {
-  labels: Label[];
-  /** The args of the labels, to compare with the args of the form. */
-  args: LabelArgs[];
-}
-
 const DEFAULT_FONT = 'Arial';
 
 export const labelCentimeters = (labels: Label[]): string =>
@@ -72,6 +66,8 @@ export class Designer {
   ligatureFeatures = $state<string[]>([]);
   /** The name that draws the label: a style, or a family if there is no style. */
   drawnFont = $state(DEFAULT_FONT);
+  /** Changes with each loaded file, because two files can have the same name. */
+  #fontRevision = $state(0);
 
   fontStyles = $derived(this.installedFonts?.get(this.fontFamily) ?? []);
   fontFamilies = $derived.by(() => {
@@ -83,8 +79,10 @@ export class Designer {
   // Preview
   livePreview = $state(true);
   showRaster = $state(false);
-  preview = $state.raw<Preview | null>(null);
+  preview = $state.raw<Label[] | null>(null);
   previewError = $state('');
+  /** The args of the preview, to compare with the args of the form. */
+  #previewArgs = $state.raw<LabelArgs[] | null>(null);
   #previewRun = 0;
 
   // Printer
@@ -94,6 +92,9 @@ export class Designer {
   /** The labels that wait for the "Print" button of the print dialog. */
   labelsToPrint = $state.raw<Label[] | null>(null);
   #transport: SerialTransport | null = null;
+  /** The close of the last connection. A port that still closes cannot open. */
+  #closing: Promise<void> = Promise.resolve();
+  #isBuilding = false;
 
   message = $state<Message | null>(null);
   log = $state<string[]>([]);
@@ -110,6 +111,7 @@ export class Designer {
 
   /** The args of each label that a print makes. */
   labelArgs = $derived.by(() => {
+    void this.#fontRevision;
     const urls = this.images.map((image) => image.url);
     const separate = this.separateImages && urls.length > 1;
     return (separate ? urls.map((url) => [url]) : [urls]).map((images) =>
@@ -122,19 +124,23 @@ export class Designer {
     );
   });
 
+  // With the live preview, a new picture comes in a moment, so the old one is not a problem.
+  isPreviewOld = $derived(
+    !this.livePreview && this.#previewArgs !== null && this.#previewArgs !== this.labelArgs,
+  );
+
   labelProblem = $derived.by(() => {
     if (this.settingsProblem) return this.settingsProblem;
+    if (this.isPreviewOld) return '';
     if (this.previewError) return this.previewError;
-    return this.preview?.labels.map(lengthProblem).find((problem) => problem !== null) ?? '';
+    return this.preview?.map(lengthProblem).find((problem) => problem !== null) ?? '';
   });
 
   labelInfo = $derived.by(() => {
     if (this.isEmpty) return 'Type some text or add an image.';
+    if (this.isPreviewOld) return 'This preview is old. Click “Refresh preview”.';
     if (!this.preview) return '';
-    const { labels, args } = this.preview;
-    if (!this.livePreview && args !== this.labelArgs) {
-      return 'This preview is old. Click “Refresh preview”.';
-    }
+    const labels = this.preview;
     const count = labels.length > 1 ? `${labels.length} labels, ` : '';
     return `${count}${labelCentimeters(labels)} cm of tape`;
   });
@@ -242,6 +248,7 @@ export class Designer {
       if (!this.loadedFonts.includes(family)) this.loadedFonts.push(family);
       this.fontFamily = family;
       this.fontStyle = '';
+      this.#fontRevision++;
       this.fontNote = `Loaded ${file.name}`;
       await this.#applyFont();
     } catch {
@@ -261,13 +268,17 @@ export class Designer {
     const isOld = () => style !== this.fontStyle || family !== this.fontFamily;
     if (isOld()) return;
     this.drawnFont = style || family;
-    const features = await fontFeatures(
+    const { features, isComplete } = await fontFeatures(
       family,
       this.fontStyles.find((s) => s.postscriptName === style),
     );
     if (isOld()) return;
+    if (this.ligatures && !features.includes(this.ligatures)) {
+      // After a reload the page cannot read the font file yet, so keep the feature.
+      if (isComplete) this.ligatures = '';
+      else features.push(this.ligatures);
+    }
     this.ligatureFeatures = features;
-    if (!this.ligatureFeatures.includes(this.ligatures)) this.ligatures = '';
   }
 
   // Images --------------------------------------------------------------------
@@ -310,6 +321,7 @@ export class Designer {
     const run = ++this.#previewRun;
     const args = this.labelArgs;
     if (this.isEmpty || this.settingsProblem) {
+      this.#previewArgs = args;
       this.preview = null;
       this.previewError = '';
       return;
@@ -317,10 +329,12 @@ export class Designer {
     try {
       const labels = await Promise.all(args.map(makeLabel));
       if (run !== this.#previewRun) return;
-      this.preview = { labels, args };
+      this.#previewArgs = args;
+      this.preview = labels;
       this.previewError = '';
     } catch (e) {
       if (run !== this.#previewRun) return;
+      this.#previewArgs = args;
       this.preview = null;
       this.previewError = this.#labelError(e);
     }
@@ -350,6 +364,7 @@ export class Designer {
     try {
       const port = await SerialTransport.requestPort();
       bluetooth = Boolean(port.getInfo().bluetoothServiceClassId);
+      await this.#closing;
       const transport = new SerialTransport(port);
       this.addLog(`=> Connecting over ${bluetooth ? 'direct Bluetooth' : 'serial port'}...`);
       started = performance.now();
@@ -373,7 +388,8 @@ export class Designer {
     const transport = this.#transport;
     this.#transport = null;
     this.connection = 'disconnected';
-    await transport?.close();
+    if (transport) this.#closing = transport.close();
+    await this.#closing;
   }
 
   #connectionLost(): void {
@@ -384,7 +400,7 @@ export class Designer {
 
   /** Builds the labels and opens the print dialog. */
   async askToPrint(): Promise<void> {
-    if (this.labelsToPrint) return;
+    if (this.labelsToPrint || this.#isBuilding) return;
     if (this.job) {
       this.#error('A print is in progress. Wait until it ends.');
       return;
@@ -402,6 +418,7 @@ export class Designer {
       this.#error(this.settingsProblem);
       return;
     }
+    this.#isBuilding = true;
     try {
       const labels = await Promise.all(this.labelArgs.map(makeLabel));
       const problem = labels.map(lengthProblem).find((p) => p !== null);
@@ -409,6 +426,8 @@ export class Designer {
       else this.labelsToPrint = labels;
     } catch (e) {
       this.#error(this.#labelError(e));
+    } finally {
+      this.#isBuilding = false;
     }
   }
 
@@ -444,7 +463,7 @@ export class Designer {
         this.#info(count > 1 ? `${count} labels printed.` : 'The label printed.');
       }
     } catch (e) {
-      const where = count > 1 ? `Label ${printed + 1} of ${count} did not print. ` : '';
+      const where = count > 1 ? `The print stopped at label ${printed + 1} of ${count}. ` : '';
       this.#error(where + (errorMessage(e) ?? String(e)));
     } finally {
       this.job = null;

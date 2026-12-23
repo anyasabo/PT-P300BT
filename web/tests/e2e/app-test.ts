@@ -89,7 +89,7 @@ export function optionValues(page: Page, select: string): Promise<string[]> {
 
 declare global {
   interface Window {
-    mockPrinter: { bytes: number[]; turnOff(): void };
+    mockPrinter: { bytes: number[]; hang: boolean; turnOff(): void };
   }
 }
 
@@ -100,13 +100,13 @@ const PRINTER_SERVICE = '00001101-0000-1000-8000-00805f9b34fb';
 // Connect.
 export async function installMockPrinter(
   page: Page,
-  { writeDelayMs = 0 }: { writeDelayMs?: number } = {},
+  { writeDelayMs = 0, turnOffAt = '' }: { writeDelayMs?: number; turnOffAt?: 'print' | '' } = {},
 ): Promise<void> {
   await page.evaluate(
-    ({ ready, completed, service, writeDelayMs }) => {
+    ({ ready, completed, service, writeDelayMs, turnOffAt }) => {
       const bytesOf = (hex: string) =>
         Uint8Array.from(hex.match(/../g) ?? [], (b) => parseInt(b, 16));
-      const mock = { bytes: [] as number[], turnOff: () => {} };
+      const mock = { bytes: [] as number[], hang: false, turnOff: () => {} };
       window.mockPrinter = mock;
 
       class MockPort extends EventTarget {
@@ -125,11 +125,13 @@ export async function installMockPrinter(
           });
           this.writable = new WritableStream({
             async write(chunk) {
+              if (mock.hang) await new Promise(() => {});
               if (writeDelayMs) await new Promise((done) => setTimeout(done, writeDelayMs));
               mock.bytes.push(...chunk);
               const hex = Array.from(chunk, (b) => b.toString(16).padStart(2, '0')).join('');
               if (hex === '1b6953') reply.enqueue(bytesOf(ready));
-              if (hex === '1a') reply.enqueue(bytesOf(completed));
+              if (hex === '1a' && turnOffAt === 'print') mock.turnOff();
+              else if (hex === '1a') reply.enqueue(bytesOf(completed));
             },
           });
           this.connected = true;
@@ -152,6 +154,7 @@ export async function installMockPrinter(
       completed: GOLDEN.print_job.status_completed,
       service: PRINTER_SERVICE,
       writeDelayMs,
+      turnOffAt,
     },
   );
 }

@@ -21,13 +21,17 @@ test.beforeEach(async ({ page }) => {
   await installMockPrinter(page);
 });
 
-async function printStrip(page: Page): Promise<void> {
+async function startPrint(page: Page): Promise<void> {
   // The rulers have text, and its pixels are different on each platform.
   await page.uncheck('#lines');
   await previewChange(page, () => page.setInputFiles('#image-file', STRIP_PATH));
   await connect(page);
   await page.click('#print-btn');
   await page.click('#print-confirm');
+}
+
+async function printStrip(page: Page): Promise<void> {
+  await startPrint(page);
   await expect(page.locator('#log')).toContainText('=> All done.');
 }
 
@@ -98,5 +102,24 @@ test('a printer that goes away during a print gives an error', async ({ page }) 
   await expect(page.getByRole('alert')).toContainText('A print is in progress');
   await page.evaluate(() => window.mockPrinter.turnOff());
   await expect(page.getByRole('alert')).toContainText('The printer disconnected');
+  await expect(page.locator('#port-status')).toHaveText('Not connected');
+});
+
+test('a loss after the print command tells the user to look at the tape', async ({ page }) => {
+  await installMockPrinter(page, { turnOffAt: 'print' });
+  await startPrint(page);
+  await expect(page.locator('#error')).toContainText('Look at the tape');
+});
+
+test('a write that never ends does not block the page after a loss', async ({ page }) => {
+  await installMockPrinter(page, { writeDelayMs: 20 });
+  await startPrint(page);
+  await expect(page.locator('#port-status')).toContainText('Sending');
+  await page.evaluate(() => {
+    window.mockPrinter.hang = true;
+  });
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.mockPrinter.turnOff());
+  await expect(page.locator('#error')).toContainText('The printer disconnected');
   await expect(page.locator('#port-status')).toHaveText('Not connected');
 });
