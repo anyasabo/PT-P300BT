@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces the run of an older one. The wait for a macOS runner can be long.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     strategy:
@@ -32,7 +37,4 @@ jobs:
       contents: read
       pages: write
       id-token: write
-    # A newer push replaces a deploy that still waits.
-    concurrency:
-      group: pages
     uses: ./.github/workflows/deploy.yml
